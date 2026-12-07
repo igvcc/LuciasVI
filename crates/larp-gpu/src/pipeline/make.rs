@@ -1556,7 +1556,13 @@ static HOLD: AtomicBool = AtomicBool::new(false);
 /// more coming before a button is pressed. Held once: the pipelines the title creates
 /// later (the second batch of a first run, with no list; tens in play)
 /// are made beside the title.
+/// `LARP_PREWARM_NO_HOLD=1` disables holding input during initial pipeline
+/// compilation (off by default).
 pub fn holding_input() -> bool {
+    static NO_HOLD: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if *NO_HOLD.get_or_init(|| std::env::var_os("LARP_PREWARM_NO_HOLD").is_some_and(|v| v == "1")) {
+        return false;
+    }
     HOLD.load(Ordering::Relaxed)
 }
 

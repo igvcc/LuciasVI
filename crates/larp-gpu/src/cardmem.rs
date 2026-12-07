@@ -186,6 +186,26 @@ pub(crate) fn figures() -> Option<Figures> {
     look().0
 }
 
+/// `LARP_VRAM_GUARD=1` (opt-in, off by default, read once): proactively drops
+/// kept mip caches when local VRAM usage reaches 92% of the DXGI budget,
+/// preventing silent spill into shared system RAM on 8 GB GPUs.
+pub(crate) fn vram_guard() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = std::env::var("LARP_VRAM_GUARD").ok().as_deref() == Some("1");
+        if on {
+            tracing::info!("card memory: VRAM guard active at 92% budget (LARP_VRAM_GUARD=1)");
+        }
+        on
+    })
+}
+
+/// True when `LARP_VRAM_GUARD=1` is enabled and local VRAM usage is at or
+/// above 92% of the budget.
+pub(crate) fn vram_pressure(f: Figures) -> bool {
+    vram_guard() && f.budget > 0 && f.used.saturating_mul(100) >= f.budget.saturating_mul(92)
+}
+
 /// The texture detail the player asked for (`larp_game` `settings.rs`
 /// `Target::TextureDetail`): how many levels below the title's choice every
 /// streamed texture is asked for, 0 to 2. The title's own band choice is

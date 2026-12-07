@@ -19,7 +19,7 @@
 use std::alloc::Layout;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, RwLock, RwLockReadGuard};
 use std::time::Instant;
 
@@ -1229,15 +1229,22 @@ fn voice_log(xma: &Xma) {
     }
 }
 
+/// Desired XMA decoder priority level: -2..=2 map straight to Win32 thread
+/// priorities, 3 maps to `THREAD_PRIORITY_TIME_CRITICAL` (15).
+static XMA_PRIORITY: AtomicI32 = AtomicI32::new(2);
+
+#[cfg(windows)]
+fn win32_priority(level: i32) -> i32 {
+    if level >= 3 { 15 } else { level.clamp(-2, 2) }
+}
+
 /// Starts the decoding thread on the first enabled voice, and has it fill
 /// rings now: a voice just enabled or read from. The thread runs at
-/// `LARP_XMA_PRIORITY=<-2..2>` (not given: above normal). The GPU's
-/// helper and submission threads run above normal too
-/// (`LARP_HELPER_PRIORITY=1`), and on a CPU of 8 cores their ten-odd
-/// threads starved the decoder: a voice's output ring ran dry under a
-/// submission's load and the audio lagged and stuttered (#1970). At the
-/// helpers' level it takes its turn again; a user of many cores who
-/// rather keeps the decoder out of the way of everything sets 0.
+/// `LARP_XMA_PRIORITY=<-2..3>` (not given: `2`, highest). The GPU's
+/// helper and submission threads run above normal (`LARP_HELPER_PRIORITY=1`),
+/// so running the decoder at highest priority prevents audio crackles and
+/// underruns under heavy submission or shader-compile load. Also wired to
+/// `larp_menu::knobs::AUDIO_PRIORITY` so F4 can adjust it live.
 fn wake_decoder() {
     static DECODER: OnceLock<std::thread::Thread> = OnceLock::new();
     static PARKED: AtomicBool = AtomicBool::new(false);
@@ -1246,19 +1253,36 @@ fn wake_decoder() {
         let priority = std::env::var("LARP_XMA_PRIORITY")
             .ok()
             .and_then(|v| v.trim().parse::<i32>().ok())
-            .map_or(1, |p| p.clamp(-2, 2));
+            .map_or(2, |p| p.clamp(-2, 3));
+        XMA_PRIORITY.store(priority, Ordering::Relaxed);
+        larp_menu::knobs::AUDIO_PRIORITY.provide(
+            || XMA_PRIORITY.load(Ordering::Relaxed) as f32,
+            |v| {
+                let p = (v.round() as i32).clamp(-2, 3);
+                XMA_PRIORITY.store(p, Ordering::Relaxed);
+                DIRTY.store(true, Ordering::SeqCst);
+                Ok(())
+            },
+        );
         tracing::info!(priority, "XMA decoder: thread (LARP_XMA_PRIORITY)");
         std::thread::Builder::new()
             .name("larp XMA decoder".into())
             .spawn(move || {
-                #[cfg(windows)]
-                if priority != 0 {
-                    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority};
-                    // SAFETY: this thread's own priority.
-                    unsafe { SetThreadPriority(GetCurrentThread(), priority) };
-                }
+                let mut applied = i32::MIN;
                 let mut busy = Vec::new();
                 loop {
+                    let want = XMA_PRIORITY.load(Ordering::Relaxed);
+                    if want != applied {
+                        #[cfg(windows)]
+                        {
+                            use windows_sys::Win32::System::Threading::{
+                                GetCurrentThread, SetThreadPriority,
+                            };
+                            // SAFETY: this thread's own priority.
+                            unsafe { SetThreadPriority(GetCurrentThread(), win32_priority(want)) };
+                        }
+                        applied = want;
+                    }
                     DIRTY.store(false, Ordering::SeqCst);
                     #[cfg(feature = "diagnostics")]
                     voice_log(&xma());

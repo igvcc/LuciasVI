@@ -164,9 +164,46 @@ pub(crate) fn presented() {
 
 /// The frame line's figures of its last second, as f32 bits (NaN before
 /// the first): the card's busy share in percent (NaN too while it is not
-/// known), and the megabytes of title memory a frame copied.
+/// known), the megabytes of title memory a frame copied, and this process's
+/// CPU usage in percent across all logical cores.
 static BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
 static COPIED: AtomicU32 = AtomicU32::new(u32::MAX);
+static CPU_BUSY: AtomicU32 = AtomicU32::new(u32::MAX);
+
+/// Samples this process's CPU usage (0..=100%) since the previous call using
+/// `GetProcessTimes`. Called once per second from [`second`].
+fn sample_cpu_percent() -> Option<f32> {
+    use std::sync::Mutex;
+    use std::time::Instant;
+    use windows_sys::Win32::Foundation::FILETIME;
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessTimes};
+
+    static PREV: Mutex<Option<(Instant, u64)>> = Mutex::new(None);
+    let mut create = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut exit = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut kernel = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    let mut user = FILETIME { dwLowDateTime: 0, dwHighDateTime: 0 };
+    // SAFETY: valid stack FILETIME pointers for the current process pseudo-handle.
+    let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut create, &mut exit, &mut kernel, &mut user) };
+    if ok == 0 {
+        return None;
+    }
+    let to_u64 = |ft: FILETIME| (u64::from(ft.dwHighDateTime) << 32) | u64::from(ft.dwLowDateTime);
+    let total_100ns = to_u64(kernel).saturating_add(to_u64(user));
+    let now = Instant::now();
+    let mut guard = PREV.lock().unwrap_or_else(|e| e.into_inner());
+    let pct = guard.and_then(|(prev_at, prev_100ns)| {
+        let wall_100ns = now.duration_since(prev_at).as_nanos() as f64 / 100.0;
+        let cores = std::thread::available_parallelism().map_or(1, usize::from) as f64;
+        if wall_100ns <= 0.0 {
+            return None;
+        }
+        let delta = total_100ns.saturating_sub(prev_100ns) as f64;
+        Some(((delta / (wall_100ns * cores)) * 100.0).clamp(0.0, 100.0) as f32)
+    });
+    *guard = Some((now, total_100ns));
+    pct
+}
 
 /// The frame line's figures of the second just counted (`host`'s meter).
 pub(crate) fn second(busy_percent: Option<f64>, copied_mb: f64) {
@@ -175,6 +212,9 @@ pub(crate) fn second(busy_percent: Option<f64>, copied_mb: f64) {
         Ordering::Relaxed,
     );
     COPIED.store((copied_mb as f32).to_bits(), Ordering::Relaxed);
+    if let Some(cpu) = sample_cpu_percent() {
+        CPU_BUSY.store(cpu.to_bits(), Ordering::Relaxed);
+    }
 }
 
 pub(crate) use sampler::frame;
@@ -219,7 +259,7 @@ mod sampler {
 
     use super::super::{Band, Panel, Row, Span, Tone};
     use crate::hostmem::{Place, Pool};
-    use super::{BUSY, COPIED, Ordering, PRESENTS, Size, TOGGLES, session, toggles};
+    use super::{BUSY, COPIED, CPU_BUSY, Ordering, PRESENTS, Size, TOGGLES, session, toggles};
 
     /// The panel's width in characters with English labels: its values are
     /// laid against it, and [`Panel::fit`] widens the panel when a
@@ -483,7 +523,18 @@ mod sampler {
                 head.push(span(0, "-", Tone::Dim));
                 head.push(span(3, "fps", Tone::Dim));
             }
-            let mut rows = vec![Row { band: Band::Head, spans: head }];
+            let profile = if crate::console::current() == crate::console::Console::SeriesS {
+                "SERIES S"
+            } else {
+                "SERIES X"
+            };
+            let mut rows = vec![
+                Row {
+                    band: Band::Title,
+                    spans: vec![span(0, "LUCIAS", Tone::Value), right(profile, Tone::Dim)],
+                },
+                Row { band: Band::Head, spans: head },
+            ];
             // The frames' times, a bar each, the top of the graph the
             // longest (at least 33.3 ms, a frame at 30 fps); one more than
             // half again as long as the median is a hitch.
@@ -515,7 +566,11 @@ mod sampler {
                     rows.push(line(larp_core::i18n::text(key), "-", Tone::Dim));
                 }
             }
-            // The card's last second, from the frame line.
+            // Process CPU usage and the card's last second, from the frame line.
+            let cpu = f32::from_bits(CPU_BUSY.load(Ordering::Relaxed));
+            if !cpu.is_nan() {
+                rows.push(line("CPU", format!("{cpu:.0}%"), Tone::Value));
+            }
             let [busy, copied] =
                 [&BUSY, &COPIED].map(|v| f32::from_bits(v.load(Ordering::Relaxed)));
             if !copied.is_nan() {
@@ -542,8 +597,17 @@ mod sampler {
             rows.push(line("Commit", format!("{:.1} GB", gb(crate::host::private_bytes())), Tone::Value));
             if let Some(g) = crate::host::host().and_then(|h| h.video_memory_groups()) {
                 let over = |group: [u64; 4]| if group[1] > group[0] { Tone::Fixed } else { Tone::Value };
+                let vram_tone = if g[0][1] > g[0][0]
+                    || (crate::cardmem::vram_guard()
+                        && g[0][0] > 0
+                        && g[0][1].saturating_mul(100) >= g[0][0].saturating_mul(92))
+                {
+                    Tone::Fixed
+                } else {
+                    Tone::Value
+                };
                 let target = crate::cardmem::figures().map_or(g[0][0], |f| f.target());
-                rows.push(line("VRAM", format!("{:.1} / {:.1} / {:.1} GB", gb(g[0][1]), gb(target), gb(g[0][0])), over(g[0])));
+                rows.push(line("VRAM", format!("{:.1} / {:.1} / {:.1} GB", gb(g[0][1]), gb(target), gb(g[0][0])), vram_tone));
                 memory(&mut rows, g[0][0], g[0][1]);
                 if g[1][1] >= 1 << 29 {
                     rows.push(line(

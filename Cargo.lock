@@ -218,6 +218,7 @@ dependencies = [
  "larp-gpu",
  "larp-hle",
  "larp-loader",
+ "larp-menu",
  "larp-pe",
  "larp-shader",
  "larp-tracy",
@@ -265,6 +266,7 @@ dependencies = [
  "cc",
  "larp-core",
  "larp-formats",
+ "larp-menu",
  "larp-pipeline",
  "larp-shader",
  "larp-tracy",
@@ -284,6 +286,7 @@ dependencies = [
  "larp-game",
  "larp-gpu",
  "larp-loader",
+ "larp-menu",
  "larp-pe",
  "larp-tracy",
  "opus-pure",
@@ -305,6 +308,13 @@ dependencies = [
  "larp-tracy",
  "thiserror",
  "tracing",
+ "windows-sys",
+]
+
+[[package]]
+name = "larp-menu"
+version = "0.1.0"
+dependencies = [
  "windows-sys",
 ]
 

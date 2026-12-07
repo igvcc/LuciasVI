@@ -1700,7 +1700,20 @@ impl Store {
             self.trim_to_limit(frame);
             return;
         };
-        self.limit = kept_limit(f.target(), kept_cap());
+        if crate::cardmem::vram_pressure(f) {
+            static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+            if !WARNED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!(
+                    used_mb = f.used >> 20,
+                    budget_mb = f.budget >> 20,
+                    kept_mb = self.kept_bytes >> 20,
+                    "LARP_VRAM_GUARD: >=92% VRAM budget, flushing kept mip cache to prevent RAM spill"
+                );
+            }
+            self.limit = 0;
+        } else {
+            self.limit = kept_limit(f.target(), kept_cap());
+        }
         self.trim_to_limit(frame);
         let going: u64 = self.going.iter().map(|g| g.2).sum();
         let asked = f.used.saturating_add(f.reserve()).saturating_sub(f.target());

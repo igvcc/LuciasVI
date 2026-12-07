@@ -621,6 +621,7 @@ impl Spans {
 }
 
 mod copy_stream;
+pub(crate) mod trainer;
 
 /// The copies `copies` in the order they were taken, as the copy
 /// queue's runs: indices into `copies`, in order. The same bytes are the
@@ -16500,7 +16501,8 @@ impl Host {
                 })
                 .flatten();
             let overlay_shown = crate::overlay::shown();
-            let (to_overlay, to_present) = present_back_end_transitions(state, overlay_shown);
+            let trainer_shown = larp_menu::is_open();
+            let (to_overlay, to_present) = present_back_end_transitions(state, overlay_shown || trainer_shown);
             if let Some((before, after)) = to_overlay {
                 debug_assert_eq!(before, state);
                 list.ResourceBarrier(&[transition(&back, before, after)]);
@@ -16508,6 +16510,13 @@ impl Host {
             // The layer's panel over the frame, if one shows.
             let overlay =
                 if overlay_shown { crate::overlay::record(self, list, &back, format, width, height) } else { None };
+            if trainer_shown
+                && let Some(kept) = trainer::draw_global(self, list, &back, (width, height), format)
+            {
+                for obj in kept.0 {
+                    copy.keep(&obj);
+                }
+            }
             #[cfg(feature = "diagnostics")]
             let probe = if slot.is_some() { None } else { crate::capture::probe(&self.device, list, texture) };
             // Diagnostics: rows for the pass recorder's flash detector.
@@ -16700,6 +16709,7 @@ impl Host {
                 "swap chain: presenting to a window"
             );
             self.log_video_memory("right after the swap chain is made");
+            trainer::start(height);
             Ok(Presenter {
                 swap_chain,
                 width,

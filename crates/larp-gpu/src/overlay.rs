@@ -15,6 +15,7 @@
 //! on the recording threads.
 
 mod font;
+mod glass;
 pub mod perf;
 mod painted;
 pub mod panels;
@@ -279,9 +280,9 @@ impl Look {
         Look { scale: scale as f32, margin: MARGIN, row: ROW_H, border: true }
     }
 
-    /// The corner panel's: closer set, with no line around it.
+    /// The corner panel's: closer set, with hairline glass border.
     fn corner(scale: f32) -> Look {
-        Look { scale, margin: 12, row: 22, border: false }
+        Look { scale, margin: 12, row: 22, border: true }
     }
 
     /// A length before scaling, in the picture's pixels.
@@ -290,22 +291,23 @@ impl Look {
     }
 }
 
-const BACKGROUND: [u8; 3] = [16, 18, 24];
-const BORDER: [u8; 3] = [58, 74, 102];
-const TITLE_BAND: [u8; 3] = [26, 32, 46];
-const SELECTED_BAND: [u8; 3] = [36, 54, 86];
-const RULE: [u8; 3] = [46, 54, 70];
-const MARK: [u8; 3] = [238, 241, 246];
+const BACKGROUND: [u8; 3] = [20, 22, 28];
+const BORDER: [u8; 3] = [68, 74, 88];
+const TITLE_BAND: [u8; 3] = [30, 34, 44];
+const SELECTED_BAND: [u8; 3] = [42, 48, 62];
+const ACCENT: [u8; 3] = [10, 132, 255];
+const RULE: [u8; 3] = [42, 46, 56];
+const MARK: [u8; 3] = [245, 247, 250];
 
 fn tone(tone: Tone) -> [u8; 3] {
     match tone {
-        Tone::Heading => [238, 241, 246],
-        Tone::Text => [214, 220, 230],
-        Tone::Dim => [128, 138, 152],
-        Tone::Value => [146, 210, 255],
-        Tone::Fixed => [228, 182, 100],
-        Tone::Now => [132, 204, 148],
-        Tone::Later => [212, 170, 112],
+        Tone::Heading => [245, 247, 250],
+        Tone::Text => [200, 206, 218],
+        Tone::Dim => [132, 138, 152],
+        Tone::Value => [100, 210, 255],
+        Tone::Fixed => [255, 159, 10],
+        Tone::Now => [48, 209, 88],
+        Tone::Later => [255, 69, 58],
         Tone::Rgb(colour) => colour,
     }
 }
@@ -360,6 +362,9 @@ pub(crate) struct Picture {
 /// text keeps its shape at a scale that is not whole; at a whole scale
 /// every pixel is covered wholly or not at all.
 fn raster(panel: &Panel, look: Look) -> Picture {
+    if let Some(glass) = glass::raster(panel, look) {
+        return glass;
+    }
     let (w, h) = size(panel, &look);
     let px = |v: u32| look.px(v);
     let (width, height) = (px(w).max(1), px(h).max(1));
@@ -388,8 +393,15 @@ fn raster(panel: &Panel, look: Look) -> Picture {
         let rh = row_height(&row.band, &look);
         let (y0, y1) = (px(y), px(y + rh));
         match &row.band {
-            Band::Title => fill(one, y0, width - one, y1, TITLE_BAND),
-            Band::Selected => fill(px(look.margin / 2), y0, width - px(look.margin / 2), y1, SELECTED_BAND),
+            Band::Title => {
+                fill(one, y0, width - one, y1, TITLE_BAND);
+                fill(one, y1.saturating_sub(2 * one), width - one, y1, ACCENT);
+            }
+            Band::Selected => {
+                let (l, r) = (px(look.margin / 2), width - px(look.margin / 2));
+                fill(l, y0, r, y1, SELECTED_BAND);
+                fill(l, y0, (l + 3 * one).min(r), y1, ACCENT);
+            }
             Band::Rule => {
                 let line = px(y + rh / 2);
                 fill(px(look.margin), line, width - px(look.margin), line + one, RULE);
@@ -518,11 +530,18 @@ fn raster(panel: &Panel, look: Look) -> Picture {
             col += cw;
         }
     }
+    let rgba = pixels
+        .iter()
+        .map(|&[r, g, b]| {
+            let a = if [r, g, b] == BACKGROUND { 215 } else { 255 };
+            [r, g, b, a]
+        })
+        .collect();
     Picture {
         width,
         height,
         pixels,
-        rgba: None,
+        rgba: Some(rgba),
     }
 }
 
@@ -939,7 +958,7 @@ mod copy {
     /// are 18 pixels, a little above the system's own text. In eighths, so
     /// that the panel's edges fall the same from one drawing to the next.
     fn corner_scale(back_height: u32) -> f32 {
-        const AT_96_DPI: f32 = 0.75;
+        const AT_96_DPI: f32 = 1.0;
         let (dpi, client_height) = crate::host::shown_dpi().unwrap_or((96, back_height));
         let stretch = if client_height > 0 { back_height as f32 / client_height as f32 } else { 1.0 };
         ((dpi as f32 / 96.0 * AT_96_DPI * stretch * 8.0).round() / 8.0).clamp(0.5, 4.0)
