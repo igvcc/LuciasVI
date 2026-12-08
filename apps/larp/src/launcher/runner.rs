@@ -207,7 +207,7 @@ fn spawn_self_emulator(
         cmd.env("LARP_SHADER_REPLACE", rt.dir.join("shader-replace"));
     }
     if rt.dir.join("streamline").is_dir() {
-        cmd.env("LARP_STREAMLINE_PATH", rt.dir.join("streamline"));
+        cmd.env("LARP_STREAMLINE_DIR", rt.dir.join("streamline"));
     }
     cmd.env("LARP_DS_TRIGGERS", "1");
     cmd.env("LARP_PROMPTS", &cfg.prompts);
@@ -236,8 +236,10 @@ fn spawn_self_emulator(
     }
 
     // Enable MFG Unlocker only on NVIDIA GPUs when the DLL is available.
-    if hw.vendor == GpuVendor::Nvidia && rt.dir.join("mfg").join("MFGUnlocker.dll").is_file() {
+    let mfg_dll = rt.dir.join("mfg").join("MFGUnlocker.dll");
+    if hw.vendor == GpuVendor::Nvidia && mfg_dll.is_file() {
         cmd.env("LARP_MFG_UNLOCKER", "1");
+        cmd.env("LARP_MFG_UNLOCKER_DLL", &mfg_dll);
     }
 
     cmd.arg("run").arg(title_exe).arg("--execute");
