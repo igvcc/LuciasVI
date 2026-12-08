@@ -15955,6 +15955,7 @@ mod meter_tests {
 /// `back` into `COPY_DEST` only when `overlay_shown` is true, and
 /// `to_present` returns `back` to `PRESENT` from `COPY_DEST` (when the
 /// overlay ran) or directly from `state` (otherwise).
+#[cfg(test)]
 fn present_back_end_transitions(
     state: D3D12_RESOURCE_STATES,
     overlay_shown: bool,
@@ -15962,17 +15963,48 @@ fn present_back_end_transitions(
     Option<(D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)>,
     Option<(D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)>,
 ) {
-    if overlay_shown {
-        let to_overlay =
-            (state != D3D12_RESOURCE_STATE_COPY_DEST).then_some((state, D3D12_RESOURCE_STATE_COPY_DEST));
-        // `overlay::record` expects `back` in `COPY_DEST` and leaves it there.
-        let to_present = Some((D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_PRESENT));
-        (to_overlay, to_present)
+    let (to_overlay, to_screenshot, to_present) =
+        present_back_end_transitions_with_screenshot(state, overlay_shown, false);
+    debug_assert!(to_screenshot.is_none());
+    (to_overlay, to_present)
+}
+
+/// Computes the swap-chain back buffer's end-of-present transitions around
+/// `overlay::record` and optional full-res F12 screenshot readback:
+/// `(to_overlay, to_screenshot, to_present)`.
+fn present_back_end_transitions_with_screenshot(
+    state: D3D12_RESOURCE_STATES,
+    overlay_shown: bool,
+    screenshot: bool,
+) -> (
+    Option<(D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)>,
+    Option<(D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)>,
+    Option<(D3D12_RESOURCE_STATES, D3D12_RESOURCE_STATES)>,
+) {
+    let to_overlay = if overlay_shown {
+        (state != D3D12_RESOURCE_STATE_COPY_DEST).then_some((state, D3D12_RESOURCE_STATE_COPY_DEST))
     } else {
-        let to_present =
-            (state != D3D12_RESOURCE_STATE_PRESENT).then_some((state, D3D12_RESOURCE_STATE_PRESENT));
-        (None, to_present)
-    }
+        None
+    };
+    let after_overlay = if overlay_shown {
+        D3D12_RESOURCE_STATE_COPY_DEST
+    } else {
+        state
+    };
+    let to_screenshot = if screenshot {
+        (after_overlay != D3D12_RESOURCE_STATE_COPY_SOURCE)
+            .then_some((after_overlay, D3D12_RESOURCE_STATE_COPY_SOURCE))
+    } else {
+        None
+    };
+    let after_screenshot = if screenshot {
+        D3D12_RESOURCE_STATE_COPY_SOURCE
+    } else {
+        after_overlay
+    };
+    let to_present =
+        (after_screenshot != D3D12_RESOURCE_STATE_PRESENT).then_some((after_screenshot, D3D12_RESOURCE_STATE_PRESENT));
+    (to_overlay, to_screenshot, to_present)
 }
 
 #[cfg(test)]
@@ -17341,7 +17373,8 @@ impl Host {
         }
         // Frame generation shows the frame itself, behind the frames it
         // generates before it, unless the frame is read back at once.
-        let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame);
+        let screenshot = crate::capture::take_screenshot_request();
+        let read_now = crate::capture::wanted(frame) || crate::capture::listed(frame) || screenshot;
         let laid: Vec<crate::dlssfg::Over> = over.iter().map(|plane| (plane.0, plane.1)).collect();
         // Streamline's frame generation (`crate::slfg`): the swap chain is
         // its own and generates at our present; larp's own stays out.
@@ -17424,7 +17457,8 @@ impl Host {
                 .flatten();
             let overlay_shown = crate::overlay::shown();
             let trainer_shown = larp_menu::is_open();
-            let (to_overlay, to_present) = present_back_end_transitions(state, overlay_shown || trainer_shown);
+            let (to_overlay, to_screenshot, to_present) =
+                present_back_end_transitions_with_screenshot(state, overlay_shown || trainer_shown, screenshot);
             if let Some((before, after)) = to_overlay {
                 debug_assert_eq!(before, state);
                 list.ResourceBarrier(&[transition(&back, before, after)]);
@@ -17439,6 +17473,15 @@ impl Host {
                     copy.keep(&obj);
                 }
             }
+            // Full-resolution F12 screenshot of `back` after any overlay composite.
+            let screenshot_capture = if screenshot {
+                if let Some((before, after)) = to_screenshot {
+                    list.ResourceBarrier(&[transition(&back, before, after)]);
+                }
+                crate::capture::read_back_screenshot(&self.device, list, &back)
+            } else {
+                None
+            };
             #[cfg(feature = "diagnostics")]
             let probe = if slot.is_some() { None } else { crate::capture::probe(&self.device, list, texture) };
             // Diagnostics: rows for the pass recorder's flash detector.
@@ -17471,6 +17514,9 @@ impl Host {
             }
             if let Some((buffer, footprint)) = capture {
                 crate::capture::save_read_back(frame, &buffer, &footprint);
+            }
+            if let Some((buffer, footprint)) = screenshot_capture {
+                crate::capture::save_screenshot_read_back(&buffer, &footprint);
             }
             {
                 let _zone = larp_tracy::zone!("swap chain Present");
@@ -18545,6 +18591,10 @@ fn handle_presenter_window_proc(
     }
     if alt_enter(hwnd, message, wparam, lparam) {
         return true;
+    }
+    // Edge-triggered F12 full-res backbuffer screenshot; keep forwarding so menus/handlers stay intact.
+    if message == WM_KEYDOWN && wparam == 0x7B && (lparam & (1 << 30)) == 0 {
+        crate::capture::request_screenshot();
     }
     dispatch_presenter_message(hwnd, message, wparam, lparam)
 }

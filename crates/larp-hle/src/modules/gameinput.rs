@@ -440,6 +440,31 @@ fn perf_key(mut keys: Vec<KeyState>) -> Vec<KeyState> {
     keys
 }
 
+/// Virtual key for full-resolution D3D12 backbuffer screenshots (`VK_F12` / `0x7B`).
+const SCREENSHOT_VK: u8 = 0x7B;
+
+/// Pure edge detector and filter for [`screenshot_key`]: returns `(triggered, filtered_keys)`.
+fn step_screenshot_key(
+    held_state: &std::sync::atomic::AtomicBool,
+    mut keys: Vec<KeyState>,
+) -> (bool, Vec<KeyState>) {
+    let held = keys.iter().any(|k| k.virtual_key == SCREENSHOT_VK);
+    let triggered = held_state.swap(held, Ordering::Relaxed) != held && held;
+    keys.retain(|k| k.virtual_key != SCREENSHOT_VK);
+    (triggered, keys)
+}
+
+/// Full-resolution D3D12 backbuffer screenshot hotkey, F12 (`0x7B`): active in
+/// release and debug builds regardless of controller or keyboard/mouse mode.
+fn screenshot_key(keys: Vec<KeyState>) -> Vec<KeyState> {
+    static HELD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let (triggered, keys) = step_screenshot_key(&HELD, keys);
+    if triggered {
+        larp_gpu::capture::request_screenshot();
+    }
+    keys
+}
+
 /// Diagnostics: F7 captures the next frame with its targets
 /// (`larp_gpu::capture::key`); F8, while the pass recorder is on
 /// (`larp_gpu::passrec`), starts or stops its continuous recording. The
@@ -949,6 +974,7 @@ impl Hub {
         #[cfg(feature = "diagnostics")]
         let keys = record_keys(keys);
         let keys = perf_key(keys);
+        let keys = screenshot_key(keys);
         // Neutralise mapped mouse buttons as well as host keys/pads while
         // the settings overlay, F4 mod menu, or pipeline prewarm owns input.
         let blocked = menu_input(&pads, &keys) || larp_gpu::pipeline::holding_input() || larp_menu::is_open();
