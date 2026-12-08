@@ -55,7 +55,7 @@ fn main() {
 
 /// Optional local-only self-extracting runtime bundle (`LUCIAS_BUNDLE_DIR`).
 ///
-/// When `LUCIAS_BUNDLE_DIR` points at a local `bin\` folder (e.g. `C:\pulpit\larp\bin`),
+/// When `LUCIAS_BUNDLE_DIR` points at a local `bin\` folder containing runtime DLLs,
 /// packs `dlss/`, `fsr/`, `streamline/`, `mfg/`, `D3D12/`, and compiled `shader-replace/`
 /// (`.dxil` + `.views` + `.interface`, skipping `.hlsl` sources) into a gzip-compressed
 /// tar archive inside `$OUT_DIR/runtime_bundle.tar.gz` plus an 8-hex blake3 fingerprint
