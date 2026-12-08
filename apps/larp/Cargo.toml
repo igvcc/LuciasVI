@@ -1,11 +1,15 @@
 [package]
 name = "larp"
-description = "Command-line front end: inspect, census, convert, run."
+description = "Lucia's VI — Unified Launcher & Xbox Series Runtime (GUI + CLI)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
+
+[[bin]]
+name = "lucias"
+path = "src/main.rs"
 
 [dependencies]
 larp-core.workspace = true

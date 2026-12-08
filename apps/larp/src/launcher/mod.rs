@@ -165,7 +165,7 @@ pub fn run() -> Result<()> {
     let proxy = event_loop.create_proxy();
 
     let window = WindowBuilder::new()
-        .with_title("Lucia's — Unified Launcher & Emulator")
+        .with_title("Lucia's VI — Unified Launcher & Runtime")
         .with_inner_size(LogicalSize::new(1280.0, 820.0))
         .with_min_inner_size(LogicalSize::new(980.0, 680.0))
         .build(&event_loop)?;

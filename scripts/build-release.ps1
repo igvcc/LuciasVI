@@ -37,14 +37,14 @@ try {
         Write-Host "Building without embedded third-party DLL bundle (pass -BundleDir to embed)."
     }
 
-    $env:LARP_BUILD = "Lucia's Unified"
+    $env:LARP_BUILD = "LuciasVI"
 
     if (-not $SkipUniversal) {
         Write-Host "=== [1/2] Building Lucias-Universal.exe (x86-64-v3 AVX2) ==="
         $env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
         cargo build --release -p larp --target-dir target-universal
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $uSrc = Join-Path $repoRoot 'target-universal\release\larp.exe'
+        $uSrc = Join-Path $repoRoot 'target-universal\release\lucias.exe'
         $uDst = Join-Path $OutDir 'Lucias-Universal.exe'
         Copy-Item -LiteralPath $uSrc -Destination $uDst -Force
         $ui = Get-Item -LiteralPath $uDst
@@ -56,7 +56,7 @@ try {
         $env:RUSTFLAGS = '-C target-cpu=znver3'
         cargo build --release -p larp
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-        $zSrc = Join-Path $repoRoot 'target\release\larp.exe'
+        $zSrc = Join-Path $repoRoot 'target\release\lucias.exe'
         $zDst = Join-Path $OutDir 'Lucias-Zen3.exe'
         Copy-Item -LiteralPath $zSrc -Destination $zDst -Force
         $zi = Get-Item -LiteralPath $zDst

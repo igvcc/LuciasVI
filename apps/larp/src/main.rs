@@ -62,9 +62,9 @@ static HEAP: larp_gpu::Counting<mimalloc::MiMalloc> = larp_gpu::Counting(mimallo
 
 #[derive(Parser)]
 #[command(
-    name = "larp",
+    name = "lucias",
     version,
-    about = "Run an Xbox Series title natively on Windows"
+    about = "Lucia's VI — Unified single-file launcher and Xbox Series runtime for Windows"
 )]
 struct Cli {
     /// Display language (e.g. en, de, fr, es, pl, pt-BR, ru, tr, zh-CN, zh-TW, auto).

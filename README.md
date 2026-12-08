@@ -1,8 +1,10 @@
-# Lucia's — Unified Single-File Launcher & Xbox Series Runtime
+# Lucia's VI (`LuciasVI`) — Unified Single-File Launcher & Xbox Series Runtime
 
-**Lucia's** is a single-executable Windows application written in Rust that combines a native **Netflix / Apple Glass-style Launcher** (built with `tao` + Windows WebView2) and a high-performance **Xbox Series compatibility runtime (`apps/larp`)** into one portable `.exe` file.
+**Lucia's VI** is a single-executable Windows application written in Rust that combines a native **Netflix / Apple Glass-style Launcher** (built with `tao` + Windows WebView2) and a high-performance **Xbox Series compatibility runtime (`lucias`)** into one portable `.exe` file.
 
 Double-click the executable to open the GUI launcher — or pass CLI subcommands (`run`, `translate`, `inspect`, `nv-profile`, etc.) to use it directly from a terminal.
+
+> **Documentation:** [📘 Full User Guide](docs/GUIDE.md) · [❓ FAQ & Troubleshooting](docs/faq.md) · [⬇️ Latest Releases](https://github.com/igvcc/LuciasVI/releases)
 
 ---
 
