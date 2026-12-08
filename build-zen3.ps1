@@ -15,7 +15,8 @@ if ($running) {
 Push-Location $PSScriptRoot
 try {
     $env:RUSTFLAGS = '-C target-cpu=znver3'
-    Write-Host "Building release larp.exe with RUSTFLAGS='$env:RUSTFLAGS'..."
+    $env:LARP_BUILD = "Lucia's Zen3"
+    Write-Host "Building release larp.exe ($env:LARP_BUILD) with RUSTFLAGS='$env:RUSTFLAGS'..."
     cargo build --release -p larp
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 

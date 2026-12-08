@@ -1865,8 +1865,24 @@ mod host {
         }
     }
 
+    /// `LARP_BENCH_AUTO_ENTER=1` (opt-in, off by default): pulses Enter (0x0D)
+    /// periodically during the first 90s so automated benchmark runs enter the
+    /// saved world even without window focus.
+    fn bench_auto_enter_active() -> bool {
+        static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        if !*ON.get_or_init(|| std::env::var_os("LARP_BENCH_AUTO_ENTER").is_some_and(|v| v == "1")) {
+            return false;
+        }
+        let elapsed_ms = START.get_or_init(Instant::now).elapsed().as_millis();
+        elapsed_ms >= 8_000 && elapsed_ms <= 90_000 && (elapsed_ms % 3_000) < 250
+    }
+
     /// Keys held down while our process has focus, none without it.
     pub(super) fn keys() -> Vec<KeyState> {
+        if bench_auto_enter_active() {
+            return key_states([0x0D_u8].into_iter());
+        }
         if !focused() {
             return Vec::new();
         }

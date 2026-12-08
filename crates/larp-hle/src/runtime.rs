@@ -219,4 +219,115 @@ pub fn use_console_timers() {
         );
         timeBeginPeriod(1);
     }
+    apply_subms_timer();
+    apply_core_pinning();
+}
+
+/// `LARP_TIMER_US=<500..15000>` (opt-in, off by default): requests finer than
+/// 1 ms Windows timer resolution via `ntdll!NtSetTimerResolution` (e.g. `500`
+/// for 0.5 ms) to tighten short title `Sleep(1)`/`Sleep(2)` and Reflex pacing.
+fn apply_subms_timer() {
+    let Ok(raw) = std::env::var("LARP_TIMER_US") else { return };
+    let Ok(us) = raw.trim().parse::<u32>() else { return };
+    let units_100ns = us.clamp(500, 15_000) * 10;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    type NtSetTimerResolutionFn = unsafe extern "system" fn(u32, u8, *mut u32) -> i32;
+    // SAFETY: ntdll is always loaded; NtSetTimerResolution is a stable NT syscall stub.
+    unsafe {
+        let ntdll = GetModuleHandleA(c"ntdll.dll".as_ptr().cast());
+        if ntdll.is_null() {
+            return;
+        }
+        let proc = GetProcAddress(ntdll, c"NtSetTimerResolution".as_ptr().cast());
+        if let Some(f) = proc {
+            let set_res: NtSetTimerResolutionFn = std::mem::transmute(f);
+            let mut actual = 0u32;
+            let status = set_res(units_100ns, 1, &mut actual);
+            tracing::info!(
+                asked_us = units_100ns / 10,
+                actual_us = actual / 10,
+                status,
+                "Lucia's: sub-ms timer resolution (LARP_TIMER_US)"
+            );
+        }
+    }
+}
+
+/// `LARP_CORES=ccd` or `<hex/dec mask>` (opt-in, off by default): pins the
+/// process to the first L3 cache CCD (e.g. CCD0 on Ryzen 9 5900X: 6 cores /
+/// 12 threads) to eliminate cross-CCD Infinity Fabric L3 cache misses.
+fn apply_core_pinning() {
+    let Ok(raw) = std::env::var("LARP_CORES") else { return };
+    let val = raw.trim().to_ascii_lowercase();
+    if val.is_empty() || val == "0" || val == "off" {
+        return;
+    }
+    let mask: usize = if val == "ccd" || val == "ccd0" {
+        first_l3_ccd_mask().unwrap_or(0)
+    } else if let Some(hex) = val.strip_prefix("0x") {
+        usize::from_str_radix(hex, 16).unwrap_or(0)
+    } else {
+        val.parse::<usize>().unwrap_or(0)
+    };
+    if mask == 0 {
+        return;
+    }
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, SetProcessAffinityMask};
+    // SAFETY: valid process pseudo-handle and non-zero affinity mask.
+    let ok = unsafe { SetProcessAffinityMask(GetCurrentProcess(), mask) };
+    tracing::info!(
+        mask = format_args!("{mask:#x}"),
+        ok = ok != 0,
+        "Lucia's: process CPU affinity pinned (LARP_CORES={val})"
+    );
+}
+
+/// Returns the affinity mask of the first L3 cache group (CCD0 on dual-CCD
+/// Ryzen CPUs), or `None` if the topology has only a single L3 cache.
+fn first_l3_ccd_mask() -> Option<usize> {
+    use windows_sys::Win32::System::SystemInformation::{
+        GetLogicalProcessorInformationEx, RelationCache, SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX,
+    };
+    let mut len = 0u32;
+    // SAFETY: first call queries required byte length.
+    unsafe { GetLogicalProcessorInformationEx(RelationCache, std::ptr::null_mut(), &mut len) };
+    if len == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; len as usize];
+    // SAFETY: buffer is `len` bytes as requested.
+    let ok = unsafe {
+        GetLogicalProcessorInformationEx(RelationCache, buf.as_mut_ptr().cast(), &mut len)
+    };
+    if ok == 0 {
+        return None;
+    }
+    let mut l3_masks: Vec<usize> = Vec::new();
+    let mut offset = 0usize;
+    while offset + size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>() <= len as usize {
+        // SAFETY: `offset` advances by `info.Size` within `buf[..len]`.
+        let info = unsafe {
+            &*buf
+                .as_ptr()
+                .add(offset)
+                .cast::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>()
+        };
+        if info.Size == 0 {
+            break;
+        }
+        // SAFETY: `RelationCache` union member is active.
+        let cache = unsafe { &info.Anonymous.Cache };
+        if cache.Level == 3 {
+            let m = unsafe { cache.Anonymous.GroupMask.Mask };
+            if m != 0 && !l3_masks.contains(&m) {
+                l3_masks.push(m);
+            }
+        }
+        offset += info.Size as usize;
+    }
+    if l3_masks.len() >= 2 {
+        l3_masks.into_iter().next()
+    } else {
+        None
+    }
 }
