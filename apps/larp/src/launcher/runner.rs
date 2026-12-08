@@ -151,6 +151,9 @@ pub fn launch_build(
             let p = PathBuf::from(&build.path);
             let wd = p.parent().unwrap_or(&paths.root_dir);
             Command::new(&p)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .args([
                     "run",
                     &title_exe.to_string_lossy(),
@@ -249,12 +252,17 @@ fn spawn_self_emulator(
         cmd.arg("-skipToIIS");
     }
 
-    // Redirect logs to logs/play.log and logs/play.log.err for live telemetry.
-    if let Ok(out_file) = File::create(paths.logs_dir.join("play.log")) {
-        cmd.stdout(Stdio::from(out_file));
+    // Redirect stdin to null (critical after `FreeConsole()`, otherwise Windows
+    // `CreateProcessW` returns `ERROR_NOT_SUPPORTED` / os error 50) and capture
+    // stdout/stderr to logs/play.log and logs/play.log.err for live telemetry.
+    cmd.stdin(Stdio::null());
+    match File::create(paths.logs_dir.join("play.log")) {
+        Ok(out_file) => { cmd.stdout(Stdio::from(out_file)); }
+        Err(_) => { cmd.stdout(Stdio::null()); }
     }
-    if let Ok(err_file) = File::create(paths.logs_dir.join("play.log.err")) {
-        cmd.stderr(Stdio::from(err_file));
+    match File::create(paths.logs_dir.join("play.log.err")) {
+        Ok(err_file) => { cmd.stderr(Stdio::from(err_file)); }
+        Err(_) => { cmd.stderr(Stdio::null()); }
     }
 
     cmd.spawn().map_err(|e| format!("Failed to launch emulator: {e}"))?;
