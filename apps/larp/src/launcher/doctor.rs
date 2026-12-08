@@ -1,0 +1,307 @@
+//! Native Win32 process monitor, 7-point Doctor diagnostics, 1-click Repair,
+//! and live telemetry log parser (zero PowerShell overhead).
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::System::Diagnostics::ToolHelp::{
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
+};
+use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
+
+use super::bundle::{RuntimePaths, bundle_size_mb, has_embedded_bundle};
+use super::config::{LauncherConfig, WorkspacePaths};
+use super::hardware::{GpuVendor, HardwareInfo, detect_ram};
+
+const GAME_PROCS: &[&str] = &[
+    "game_scarlett_master.exe",
+    "lucias-zen3.exe",
+    "lucias-universal.exe",
+    "victory.exe",
+    "larp.exe",
+];
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DoctorCheck {
+    pub name: String,
+    pub ok: bool,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Telemetry {
+    pub fps: String,
+    pub frame_ms: String,
+    pub p99: String,
+    pub vram: String,
+    pub pager_refusals: String,
+    pub updated: String,
+}
+
+/// Lists running game/emulator processes excluding our own launcher PID.
+pub fn running_game_processes() -> Vec<(u32, String)> {
+    let my_pid = std::process::id();
+    let mut found = Vec::new();
+    // SAFETY: Win32 Toolhelp snapshot with valid flags.
+    let Ok(snap) = (unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) }) else {
+        return found;
+    };
+    let mut entry = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+    // SAFETY: `entry.dwSize` is initialized and `snap` is a valid snapshot handle.
+    if unsafe { Process32FirstW(snap, &mut entry) }.is_ok() {
+        loop {
+            if entry.th32ProcessID != my_pid {
+                let nul = entry.szExeFile.iter().position(|&c| c == 0).unwrap_or(entry.szExeFile.len());
+                let name = String::from_utf16_lossy(&entry.szExeFile[..nul]);
+                if GAME_PROCS.iter().any(|p| p.eq_ignore_ascii_case(&name)) {
+                    found.push((entry.th32ProcessID, name));
+                }
+            }
+            // SAFETY: iterates over remaining processes in `snap`.
+            if unsafe { Process32NextW(snap, &mut entry) }.is_err() {
+                break;
+            }
+        }
+    }
+    // SAFETY: closes the snapshot handle obtained above.
+    let _ = unsafe { CloseHandle(snap) };
+    found
+}
+
+/// Terminates all running game/emulator child processes (never terminates the launcher itself).
+pub fn stop_game_processes() -> usize {
+    let procs = running_game_processes();
+    let mut stopped = 0;
+    for (pid, _) in procs {
+        // SAFETY: `OpenProcess` with `PROCESS_TERMINATE` on a child/game PID.
+        if let Ok(handle) = unsafe { OpenProcess(PROCESS_TERMINATE, false, pid) } {
+            // SAFETY: valid handle with `PROCESS_TERMINATE` right.
+            if unsafe { TerminateProcess(handle, 1) }.is_ok() {
+                stopped += 1;
+            }
+            // SAFETY: closes handle opened above.
+            let _ = unsafe { CloseHandle(handle) };
+        }
+    }
+    stopped
+}
+
+pub fn run_doctor(
+    paths: &WorkspacePaths,
+    cfg: &LauncherConfig,
+    hw: &HardwareInfo,
+    rt: &RuntimePaths,
+) -> Vec<DoctorCheck> {
+    let mut checks = Vec::new();
+
+    // 1. GPU & VRAM
+    let gpu_ok = hw.vram_mb >= 5500;
+    checks.push(DoctorCheck {
+        name: "GPU & VRAM".to_owned(),
+        ok: gpu_ok,
+        detail: format!("{} ({} MB VRAM, {} CPU threads)", hw.gpu_name, hw.vram_mb, hw.cpu_threads),
+    });
+
+    // 2. Game folder
+    let game_dir = paths.resolve_game_dir(cfg);
+    checks.push(DoctorCheck {
+        name: "Game Folder (game_scarlett_master.exe)".to_owned(),
+        ok: game_dir.is_some(),
+        detail: game_dir
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "Not configured — click 'Select Game Folder' below".to_owned()),
+    });
+
+    // 3. Unified Engine + Self-Extracting Bundle
+    let bundle_note = if rt.extracted {
+        format!("Self-extracted bundle active ({:.1} MB embedded)", bundle_size_mb())
+    } else if has_embedded_bundle() {
+        format!("Unified binary ready (using local runtime, {:.1} MB bundle embedded)", bundle_size_mb())
+    } else {
+        "Unified binary ready (using local runtime folder)".to_owned()
+    };
+    checks.push(DoctorCheck {
+        name: "Unified Lucia's Engine".to_owned(),
+        ok: true,
+        detail: bundle_note,
+    });
+
+    // 4. Upscaler & Frame Generation DLLs
+    let dlss_ok = rt.dir.join("dlss").join("nvngx_dlss.dll").is_file()
+        && rt.dir.join("streamline").join("sl.interposer.dll").is_file();
+    let fsr_ok = rt.dir.join("fsr").join("amd_fidelityfx_loader_dx12.dll").is_file();
+    let (up_ok, up_detail) = match hw.vendor {
+        GpuVendor::Nvidia => (
+            dlss_ok,
+            if dlss_ok {
+                "DLSS + Streamline FG DLLs present".to_owned()
+            } else {
+                format!("Missing dlss/ or streamline/ in {}", rt.dir.display())
+            },
+        ),
+        _ => (
+            fsr_ok,
+            if fsr_ok {
+                "AMD FidelityFX FSR 3.1 + FG DLLs present".to_owned()
+            } else {
+                format!("Missing fsr/ in {}", rt.dir.display())
+            },
+        ),
+    };
+    checks.push(DoctorCheck { name: "Upscaler & Frame Generation".to_owned(), ok: up_ok, detail: up_detail });
+
+    // 5. Foreign dxgi.dll conflict check
+    let dxgi_conflict = rt.dir.join("dxgi.dll").is_file() || paths.exe_dir.join("dxgi.dll").is_file();
+    checks.push(DoctorCheck {
+        name: "No Foreign dxgi.dll Conflict".to_owned(),
+        ok: !dxgi_conflict,
+        detail: if dxgi_conflict {
+            "WARNING: foreign dxgi.dll found (blocks Streamline Frame Generation!)".to_owned()
+        } else {
+            "Clean — Streamline / D3D12 swapchain unobstructed".to_owned()
+        },
+    });
+
+    // 6. Shader Pipeline Cache
+    let cache_dir = paths.cache_dir.join("pipelines");
+    let has_blobs = std::fs::read_dir(&cache_dir)
+        .ok()
+        .into_iter()
+        .flatten()
+        .flatten()
+        .any(|e| e.file_name().to_string_lossy().starts_with("blobs-windows-"));
+    checks.push(DoctorCheck {
+        name: "Shader Pipeline Cache".to_owned(),
+        ok: has_blobs,
+        detail: if has_blobs {
+            format!("Pre-warmed cache found in {}", cache_dir.display())
+        } else {
+            "No warm cache yet — will build automatically on first launch".to_owned()
+        },
+    });
+
+    // 7. Free System RAM
+    let (total_ram, free_ram) = detect_ram();
+    checks.push(DoctorCheck {
+        name: "Available System RAM".to_owned(),
+        ok: free_ram >= 2000,
+        detail: if free_ram >= 2000 {
+            format!("{free_ram} MB free / {total_ram} MB total")
+        } else {
+            format!("LOW RAM: {free_ram} MB free / {total_ram} MB total (close browsers/apps before playing)")
+        },
+    });
+
+    checks
+}
+
+pub fn run_repair(paths: &WorkspacePaths) -> String {
+    let stopped = stop_game_processes();
+    let stale = [
+        paths.logs_dir.join("play.log.err"),
+        paths.exe_dir.join("RenoDX-DLSS5-crash.log"),
+        paths.exe_dir.join("OptiScaler.log"),
+    ];
+    let mut removed = 0usize;
+    for p in &stale {
+        if std::fs::remove_file(p).is_ok() {
+            removed += 1;
+        }
+    }
+    format!("Repair complete: stopped {stopped} process(es), cleaned {removed} stale log file(s).")
+}
+
+/// Parses live telemetry from `logs/play.log.err` (preferred while running) or `logs/play.log`.
+pub fn read_telemetry(paths: &WorkspacePaths) -> Telemetry {
+    let err_path = paths.logs_dir.join("play.log.err");
+    let log_path = paths.logs_dir.join("play.log");
+    let target = if err_path.metadata().map(|m| m.len() > 0).unwrap_or(false) {
+        &err_path
+    } else {
+        &log_path
+    };
+    let tail = read_tail_text(target, 16 * 1024);
+    parse_telemetry_str(&tail)
+}
+
+fn read_tail_text(path: &Path, max_bytes: usize) -> String {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return String::new();
+    };
+    let len = f.metadata().map(|m| m.len()).unwrap_or(0);
+    let start = len.saturating_sub(max_bytes as u64);
+    let _ = f.seek(SeekFrom::Start(start));
+    let mut buf = Vec::with_capacity((len - start) as usize);
+    let _ = f.read_to_end(&mut buf);
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+pub fn parse_telemetry_str(text: &str) -> Telemetry {
+    let mut t = Telemetry {
+        fps: "--".to_owned(),
+        frame_ms: "--".to_owned(),
+        p99: "--".to_owned(),
+        vram: "--".to_owned(),
+        pager_refusals: "0".to_owned(),
+        updated: "No session yet".to_owned(),
+    };
+    for line in text.lines() {
+        if let Some(pos) = line.find(" fps, ") {
+            let before = &line[..pos];
+            if let Some(fps_tok) = before.split_whitespace().last() {
+                t.fps = format!("{fps_tok} FPS");
+                t.updated = "Live".to_owned();
+            }
+            let after = &line[pos + 6..];
+            if let Some(ms_tok) = after.split_whitespace().next() {
+                t.frame_ms = format!("{ms_tok} ms");
+            }
+        }
+        if let Some(pos) = line.find("99th ") {
+            let after = &line[pos + 5..];
+            if let Some(p99_tok) = after.split(|c: char| c == ',' || c.is_whitespace()).next()
+                && !p99_tok.is_empty()
+            {
+                t.p99 = format!("{p99_tok} ms");
+            }
+        }
+        if let Some(pos) = line.find("in use ") {
+            let after = &line[pos + 7..];
+            if let Some((used, rest)) = after.split_once(" MB of a budget of ")
+                && let Some((budget, _)) = rest.split_once(" MB")
+            {
+                t.vram = format!("{used} / {budget} MB");
+            }
+        }
+        if let Some(pos) = line.find("streamed memory: ") {
+            let after = &line[pos + 17..];
+            if let Some((cnt, _)) = after.split_once(" refusals") {
+                t.pager_refusals = cnt.trim().to_owned();
+            }
+        }
+    }
+    t
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_live_gpu_telemetry_lines() {
+        let sample = "\
+2026-12-08T18:01:44Z INFO larp_gpu::host: times between presents over 120 frames: median 32.2, 99th 44.1, longest 48.0
+2026-12-08T18:01:44Z INFO larp_gpu::host: 31.0 fps, 32.2 ms/frame (4.5 ms preparing), 6509 draws/frame
+2026-12-08T18:01:44Z INFO larp_gpu::host:   card memory: the card's own in use 5513 MB of a budget of 7078 MB
+2026-12-08T18:01:44Z INFO larp_gpu::pager: streamed memory: 0 refusals of 0.0 MB
+";
+        let t = parse_telemetry_str(sample);
+        assert_eq!(t.fps, "31.0 FPS");
+        assert_eq!(t.frame_ms, "32.2 ms");
+        assert_eq!(t.p99, "44.1 ms");
+        assert_eq!(t.vram, "5513 / 7078 MB");
+        assert_eq!(t.pager_refusals, "0");
+    }
+}

@@ -50,6 +50,97 @@ fn main() {
         println!("cargo:rustc-link-arg-bins=delayimp.lib");
     }
     replacements();
+    bundle_runtime();
+}
+
+/// Optional local-only self-extracting runtime bundle (`LUCIAS_BUNDLE_DIR`).
+///
+/// When `LUCIAS_BUNDLE_DIR` points at a local `bin\` folder (e.g. `C:\pulpit\larp\bin`),
+/// packs `dlss/`, `fsr/`, `streamline/`, `mfg/`, `D3D12/`, and compiled `shader-replace/`
+/// (`.dxil` + `.views` + `.interface`, skipping `.hlsl` sources) into a gzip-compressed
+/// tar archive inside `$OUT_DIR/runtime_bundle.tar.gz` plus an 8-hex blake3 fingerprint
+/// in `$OUT_DIR/runtime_bundle.hash`. Third-party DLLs are never committed to git.
+/// When unset, writes an empty placeholder so dev/test builds remain instant.
+fn bundle_runtime() {
+    println!("cargo:rerun-if-env-changed=LUCIAS_BUNDLE_DIR");
+    let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR not set"));
+    let bundle_path = out_dir.join("runtime_bundle.tar.gz");
+    let hash_path = out_dir.join("runtime_bundle.hash");
+
+    let Some(src_root) = std::env::var_os("LUCIAS_BUNDLE_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+    else {
+        let _ = std::fs::write(&bundle_path, &[]);
+        let _ = std::fs::write(&hash_path, "none");
+        return;
+    };
+
+    let subdirs = ["dlss", "fsr", "streamline", "mfg", "D3D12", "shader-replace"];
+    let mut files: Vec<(PathBuf, String)> = Vec::new();
+
+    fn collect(root: &Path, dir: &Path, skip_hlsl: bool, out: &mut Vec<(PathBuf, String)>) {
+        let Ok(rd) = std::fs::read_dir(dir) else { return };
+        for entry in rd.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                collect(root, &p, skip_hlsl, out);
+            } else if p.is_file() {
+                if skip_hlsl
+                    && p.extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| e.eq_ignore_ascii_case("hlsl") || e.eq_ignore_ascii_case("hlsli"))
+                {
+                    continue;
+                }
+                if let Ok(rel) = p.strip_prefix(root) {
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    out.push((p, rel_str));
+                }
+            }
+        }
+    }
+
+    for sub in subdirs {
+        let dir = src_root.join(sub);
+        if dir.is_dir() {
+            collect(&src_root, &dir, sub == "shader-replace", &mut files);
+        }
+    }
+    files.sort_by(|a, b| a.1.cmp(&b.1));
+
+    let mut hasher = blake3::Hasher::new();
+    let mut compressed = Vec::new();
+    {
+        let enc = flate2::write::GzEncoder::new(&mut compressed, flate2::Compression::fast());
+        let mut ar = tar::Builder::new(enc);
+        for (abs, rel) in &files {
+            if let Ok(bytes) = std::fs::read(abs) {
+                hasher.update(rel.as_bytes());
+                hasher.update(&bytes);
+                let mut header = tar::Header::new_gnu();
+                header.set_size(bytes.len() as u64);
+                header.set_mode(0o644);
+                header.set_cksum();
+                let _ = ar.append_data(&mut header, rel, bytes.as_slice());
+            }
+        }
+        let _ = ar.finish();
+        if let Ok(enc) = ar.into_inner() {
+            let _ = enc.finish();
+        }
+    }
+
+    let hash_hex = hasher.finalize().to_hex();
+    let short_hash = &hash_hex.as_str()[..8];
+    std::fs::write(&bundle_path, &compressed).expect("failed to write runtime_bundle.tar.gz");
+    std::fs::write(&hash_path, short_hash).expect("failed to write runtime_bundle.hash");
+    println!(
+        "cargo:warning=Packed {} runtime files into self-extracting bundle ({:.2} MB, hash {})",
+        files.len(),
+        compressed.len() as f64 / (1024.0 * 1024.0),
+        short_hash
+    );
 }
 
 /// A replacement's stage names and dxc's target profiles.

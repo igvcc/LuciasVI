@@ -13,6 +13,8 @@ mod hooks;
 mod host_name;
 mod hud_virtual;
 mod inspect;
+#[cfg(windows)]
+mod launcher;
 mod mips;
 mod mods;
 #[cfg(windows)]
@@ -69,11 +71,14 @@ struct Cli {
     #[arg(long, global = true, value_name = "TAG")]
     lang: Option<String>,
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
 }
 
 #[derive(Subcommand)]
 enum Command {
+    /// Open the built-in Lucia's Launcher GUI (default when double-clicked with no arguments).
+    #[cfg(windows)]
+    Launcher,
     /// Summarise one PE image: headers, sections, imports, TLS, build id.
     Inspect {
         file: PathBuf,
@@ -218,8 +223,18 @@ fn main() -> Result<()> {
     larp_tracy::thread_name("larp-main");
     larp_tracy::wait_for_profiler();
     let cli = Cli::parse();
+    #[cfg(windows)]
+    if cli.command.is_none() || matches!(cli.command, Some(Command::Launcher)) {
+        launcher::detach_console_if_explorer();
+        return launcher::run();
+    }
     larp_core::i18n::initialize(cli.lang.as_deref());
-    match cli.command {
+    let Some(command) = cli.command else {
+        anyhow::bail!("no command given");
+    };
+    match command {
+        #[cfg(windows)]
+        Command::Launcher => unreachable!(),
         Command::Inspect {
             file,
             imports,
