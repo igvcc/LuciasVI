@@ -259,15 +259,34 @@ pub(crate) fn may_grow(bytes: u64) -> bool {
     f.used + grown + bytes <= f.target()
 }
 
+/// `LARP_PLACE_PCT=<50..92>` (opt-in, default `80`, read once): percentage of
+/// the card's DXGI budget up to which [`may_place`] keeps shadow/bind copies
+/// on the GPU card instead of spilling them into shared PC RAM (PCIe bus).
+fn place_pct() -> u64 {
+    static PCT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *PCT.get_or_init(|| {
+        let pct = std::env::var("LARP_PLACE_PCT")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .map_or(80, |p| p.clamp(50, 92));
+        if pct != 80 {
+            tracing::info!(pct, "card memory: placeable copies ceiling set to {pct}% of budget (LARP_PLACE_PCT)");
+        }
+        pct
+    })
+}
+
 /// Whether a copy of title memory of `bytes` may be made in the card's
 /// memory instead of the PC's (`crate::shadow`): with it the use stays
-/// under four fifths of the budget. Copies are made as the world loads,
-/// before its textures and targets are on the card: the fifth is theirs.
-/// With no figures, it may. What was allowed since the frame's look is
-/// counted with the use: a load makes many copies between two looks.
+/// under [`place_pct`]% of the budget (default 80%). Copies are made as
+/// the world loads, before its textures and targets are on the card: the
+/// remainder is theirs. With no figures, it may. What was allowed since
+/// the frame's look is counted with the use: a load makes many copies
+/// between two looks.
 pub(crate) fn may_place(bytes: u64) -> bool {
     let Some(f) = figures() else { return true };
-    let may = f.used + PLACED_SINCE.load(Relaxed) + bytes <= f.budget / 10 * 8;
+    let ceiling = f.budget / 100 * place_pct();
+    let may = f.used + PLACED_SINCE.load(Relaxed) + bytes <= ceiling;
     if may {
         PLACED_SINCE.fetch_add(bytes, Relaxed);
     }

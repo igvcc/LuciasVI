@@ -75,12 +75,11 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
         let old = SelectObject(dc, font);
         let mut metrics: TEXTMETRICW = std::mem::zeroed();
         GetTextMetricsW(dc, &mut metrics);
-        let mut glyphs = Vec::with_capacity(224);
-        for c in 32u32..=255 {
+        let raster = |code: u32| -> Glyph {
             let mut gm: GLYPHMETRICS = std::mem::zeroed();
             let size = GetGlyphOutlineW(
                 dc,
-                c,
+                code,
                 GGO_GRAY8_BITMAP,
                 &mut gm,
                 0,
@@ -88,8 +87,7 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
                 &identity,
             );
             if size == GDI_ERROR {
-                glyphs.push(Glyph::default());
-                continue;
+                return Glyph::default();
             }
             let (w, h) = (gm.gmBlackBoxX, gm.gmBlackBoxY);
             let mut alpha = Vec::new();
@@ -97,7 +95,7 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
                 let mut raw = vec![0u8; size as usize];
                 GetGlyphOutlineW(
                     dc,
-                    c,
+                    code,
                     GGO_GRAY8_BITMAP,
                     &mut gm,
                     size,
@@ -115,14 +113,27 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
                     .collect();
             }
             let blank = alpha.is_empty();
-            glyphs.push(Glyph {
+            Glyph {
                 width: if blank { 0 } else { w },
                 height: if blank { 0 } else { h },
                 left: gm.gmptGlyphOrigin.x,
                 top: gm.gmptGlyphOrigin.y,
                 advance: i32::from(gm.gmCellIncX),
                 alpha,
-            });
+            }
+        };
+        let mut glyphs = Vec::with_capacity(224);
+        for c in 32u32..=255 {
+            glyphs.push(raster(c));
+        }
+        // Polish diacritics and common UI punctuation beyond Latin-1.
+        const EXTRA_CHARS: &str = "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ–—…•·×°→←≥≤";
+        let mut extra = std::collections::HashMap::with_capacity(EXTRA_CHARS.chars().count());
+        for ch in EXTRA_CHARS.chars() {
+            let g = raster(ch as u32);
+            if g.advance > 0 || !g.alpha.is_empty() {
+                extra.insert(ch, g);
+            }
         }
         SelectObject(dc, old);
         DeleteObject(font);
@@ -132,6 +143,7 @@ fn made(name: &str, weight: i32, px: u32) -> Option<Atlas> {
         }
         Some(Atlas {
             glyphs,
+            extra,
             ascent: metrics.tmAscent,
             descent: metrics.tmDescent,
         })
