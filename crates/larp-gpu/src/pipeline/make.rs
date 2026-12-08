@@ -1288,7 +1288,19 @@ pub(crate) fn shared(p: Pending) -> Arc<Pending> {
 
 /// Hands `p` to the workers unless it is queued or made, or one of its
 /// shaders is skipped (`LARP_SKIP_PIPELINES`).
+/// `LARP_SKIP_PREWARM=1` (off by default): skips background prewarm queueing
+/// and the render-phase batch barrier so new shader compiler paths (e.g. native
+/// SM 6.2 FP16) can be benchmarked cleanly on-demand without rebuilding 90k+
+/// historical pipelines first.
+fn skip_prewarm() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LARP_SKIP_PREWARM").is_some_and(|v| v == "1"))
+}
+
 fn queue(p: &Arc<Pending>) {
+    if skip_prewarm() {
+        return;
+    }
     // One made and released already has its blob: its first draw makes it,
     // unless the title created it during its world's load: a blob on disk
     // is not a live pipeline, so that one is made and kept now.
@@ -1448,6 +1460,11 @@ fn in_world_load(hooked: bool, hold: bool, phases_done: bool, hold_ended_ms: u64
 /// `LARP_QUAD_PREWARM=1` ([`quad_prewarm`]) adds the variant of every
 /// pipeline that can take the mask.
 fn listed() {
+    if skip_prewarm() {
+        LISTED_QUEUED.store(true, Ordering::Relaxed);
+        tracing::info!("pipelines: startup prewarm list skipped (LARP_SKIP_PREWARM=1)");
+        return;
+    }
     HOLD.store(true, Ordering::Relaxed);
     let spawned = std::thread::Builder::new().name("larp-pipelines-listed".into()).spawn(|| {
         let began = Instant::now();
@@ -1591,6 +1608,14 @@ static AT_PHASES: AtomicBool = AtomicBool::new(false);
 pub fn wait_until_all_made() {
     let began = Instant::now();
     let waiting = WAITING.load(Ordering::Relaxed);
+    if skip_prewarm() {
+        PHASES_DONE.store(true, Ordering::Relaxed);
+        tracing::info!(
+            queued_at_its_start = waiting,
+            "pipelines: skipped waiting for full render-phase batch (LARP_SKIP_PREWARM=1)"
+        );
+        return;
+    }
     feeder();
     AT_PHASES.store(true, Ordering::Relaxed);
     while WAITING.load(Ordering::Relaxed) > 0 {
