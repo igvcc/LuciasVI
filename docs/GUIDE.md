@@ -30,8 +30,8 @@ Both files are **100% self-contained**: on first launch, the embedded runtime fi
 
 ## 3. Understanding the 1-Click Presets
 
-- **Series S Smooth (`8 GB BEST`)**: 1080p Balanced DLSS/FSR, Frame Generation 2×, `TD=2`, `3600 MB` stream budget, `78%` VRAM placement cap. Designed for **multi-hour stutter-free sessions** (~58–60 FPS with FG 2×) on 8 GB GPUs like the RTX 3070 / RX 6700 / RTX 4060.
-- **Series X Balanced (`HIGH 1080P`)**: Xbox Series X lighting and shadows at 1080p Balanced with sharper `TD=1` textures. Recommended for 10–12 GB GPUs (or 8 GB GPUs if you prioritize visuals over long-session headroom).
+- **Series S Smooth (`8 GB BEST`)**: 1080p Balanced DLSS/FSR, Frame Generation 2×/3×, `TD=2`, `3600 MB` stream budget, `78%` VRAM placement cap + automatic **Dynamic VRAM Governor**. Designed for **multi-hour stutter-free sessions** (~75–86 FPS with DLSS FG 3×) on 8 GB GPUs like the RTX 3070 / RX 6700 / RTX 4060.
+- **Series X Balanced (`HIGH 1080P`)**: Xbox Series X lighting, fixed 32-lane shadows & 3D volumetric clouds at 1080p Balanced with sharper `TD=1` textures (~72–86 FPS with DLSS FG 3× on 8 GB GPUs, ~6.4 GB VRAM). Recommended for 8–12+ GB GPUs.
 - **Series X Native 1080p (`100% DLAA`)**: Full native `1920×1080` rendering with zero downscaling. Best on 12–16+ GB GPUs or paired with FG 2×/3×.
 - **Turbo (`6 GB MAX FPS`)**: 720p upscaled, low shadows, `2400 MB` stream budget. Built for 6 GB VRAM cards and maximum framerate.
 
@@ -44,6 +44,7 @@ Both files are **100% self-contained**: on first launch, the embedded runtime fi
 | **`F4`** | Open / close the built-in **Mod Menu** |
 | **`F9`** | Toggle the **Apple Glass Performance HUD** (FPS, frame time, VRAM, CPU%) |
 | **`F10`** | Open the **Live Settings Menu** — changes to upscaler mode, Frame Generation, and graphics apply **immediately without restarting** |
+| **`F12`** | Capture a native full-resolution **PNG screenshot** to `%LOCALAPPDATA%\Lucias\screenshots\` |
 
 ### Live Telemetry in the Launcher
 Keep the launcher window open in the background while playing to watch live **FPS**, **Frame ms**, **p99**, **VRAM**, **Free RAM**, and **Pager Refusals**, or click **■ STOP GAME** at any time.
@@ -58,7 +59,7 @@ Click the **`+ Add Custom Build`** card in the **Builds** shelf and select any `
 
 ## 6. Using the Built-In Doctor & 1-Click Repair
 
-Click **🩺 Doctor** in the top bar to run 7 automatic health checks:
+Click **🩺 Doctor** in the top bar to run 8 automatic health checks:
 1. **GPU & VRAM** detection
 2. **Game Folder** (`game_scarlett_master.exe`) verification
 3. **Unified Engine & Runtime Bundle** status
@@ -66,5 +67,6 @@ Click **🩺 Doctor** in the top bar to run 7 automatic health checks:
 5. **No Foreign `dxgi.dll` Conflict** (foreign `dxgi.dll` hooks block Streamline Frame Generation)
 6. **Shader Pipeline Cache** status
 7. **Available System RAM** check
+8. **Dynamic VRAM Governor & F12 Screenshots** status
 
 Click **🔧 1-Click Repair** inside the Doctor modal to clean stale crash/error logs and terminate any hung game processes.

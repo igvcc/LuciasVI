@@ -1319,6 +1319,7 @@ pub fn warp(to: [f32; 3], hold_ms: u32) -> Option<Result<String, String>> {
 }
 
 /// Whether the game actions run in this process (the title's code was found and its update step hooked).
+#[allow(dead_code)]
 pub fn on() -> bool {
     GAME.get().is_some()
 }
