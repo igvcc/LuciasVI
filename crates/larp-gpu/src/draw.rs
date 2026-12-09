@@ -489,6 +489,9 @@ pub(crate) struct State {
     /// slot that reads zeros for null constant views
     /// ([`State::null_constants`]).
     list_views: crate::host::FastMap<(usize, usize), u32>,
+    /// Per-list deduplication of `Constants::At` raw SRVs keyed by
+    /// `(heap_key, buffer_raw, offset, aligned_size) -> slot`.
+    const_at_cache: crate::host::FastMap<(usize, usize, u64, u64), u32>,
     /// The list ran and its dynamic slots were given back.
     tables_gone: bool,
     /// The blocks the list handed out to the title (`list.rs`,
@@ -508,6 +511,8 @@ pub(crate) struct State {
     /// the copy, the address and bytes asked): a draw that records nothing
     /// again still notes its use of each ([`crate::shadow::Shadow::used_by`]).
     input_copies: Vec<(bool, std::sync::Arc<crate::shadow::Shadow>, u64, u64)>,
+    /// Cached `(list_id, HEAP_STRUCTURES_GEN)` for `rt::heap_structures_cached`.
+    rt_heap_ok: (u64, u64),
 }
 
 /// What a recording of the vertex buffers or the index buffer on a host list
@@ -866,6 +871,7 @@ impl State {
         self.singles.1.clear();
         self.table_slab.clear();
         self.list_views.clear();
+        self.const_at_cache.clear();
         self.tables_gone = true;
     }
 }
@@ -2494,6 +2500,7 @@ impl State {
             singles,
             table_slab,
             list_views,
+            const_at_cache,
             tables_gone,
             upload_blocks,
             part,
@@ -2502,6 +2509,7 @@ impl State {
             input_vertex,
             input_index,
             input_copies,
+            rt_heap_ok,
         } = self;
         for &(heap, first, n) in dynamic.iter() {
             crate::descriptor::release_dynamic(heap, first, n);
@@ -2566,6 +2574,7 @@ impl State {
         singles.1.reuse();
         table_slab.clear();
         list_views.reuse();
+        const_at_cache.reuse();
         *tables_gone = false;
         upload_blocks.reuse();
         *part = 0;
@@ -2574,6 +2583,7 @@ impl State {
         *input_vertex = None;
         *input_index = None;
         input_copies.reuse();
+        *rt_heap_ok = (0, 0);
     }
 
     /// The list handed `[at, at + len)` out to the title (`list.rs`,
@@ -3521,7 +3531,9 @@ impl State {
             }
             // Structures it picks from the view heap: kept for the list, or the dispatch is
             // dropped before the host side is ready.
-            if stage.heap_structures && !crate::rt::heap_structures(list, &stage.shader.hash) {
+            if stage.heap_structures
+                && !crate::rt::heap_structures_cached(list, &stage.shader.hash, &mut self.rt_heap_ok)
+            {
                 return false;
             }
             // A program that reads title memory by address and traces no host structure walks
@@ -6382,12 +6394,11 @@ impl State {
                     constants(larp_shader::emit::CONSTANTS_IN_HEAP | units)
                 }
                 Some(Constants::At(buffer, offset)) => {
-                    let index = self.single(heap_key, host)?;
-                    // (With the room a constant buffer view of them had:
-                    // each source holds them on 256 bytes.)
-                    host.raw_at(index, &buffer, offset, u64::from(size).next_multiple_of(256));
+                    let (index, made) = self.const_at_slot(heap_key, host, &buffer, offset, size)?;
+                    if made {
+                        count(constant_made_kind);
+                    }
                     count(constant_kind);
-                    count(constant_made_kind);
                     constants(index)
                 }
                 None => {
@@ -6498,6 +6509,27 @@ impl State {
         {
             repeat_differs("a buffer object's use under an open write lock", address, self.seen.opened);
         }
+    }
+
+    /// Returns a dynamic raw SRV slot in `heap_key` for `buffer[offset..+256B-aligned(size)]`,
+    /// deduplicating identical bindings across tables within the open command list.
+    fn const_at_slot(
+        &mut self,
+        heap_key: usize,
+        host: &crate::descriptor::host::HostHeap,
+        buffer: &ID3D12Resource,
+        offset: u64,
+        size: u32,
+    ) -> Option<(u32, bool)> {
+        let aligned_size = u64::from(size).next_multiple_of(256);
+        let key = (heap_key, buffer.as_raw() as usize, offset, aligned_size);
+        if let Some(&cached) = self.const_at_cache.get(&key) {
+            return Some((cached, false));
+        }
+        let index = self.single(heap_key, host)?;
+        host.raw_at(index, buffer, offset, aligned_size);
+        self.const_at_cache.insert(key, index);
+        Some((index, true))
     }
 
     /// The slot of the list's own, in the view heap `heap_key`, that reads
