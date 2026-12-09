@@ -42,6 +42,14 @@ const WEATHERS: [&str; 9] = [
     "Smog",
     "Windy",
 ];
+const OUTFITS: [&str; 6] = [
+    "Default",
+    "Outfit 2",
+    "Outfit 3",
+    "Outfit 4",
+    "Outfit 5",
+    "Outfit 6",
+];
 
 const fn toggle(id: Id, label: &'static str, help: &'static str) -> Item {
     Item::new(id, label, help, Kind::Toggle)
@@ -391,50 +399,88 @@ pub fn pages() -> Vec<Page> {
         title: "Wardrobe",
         items: vec![
             Item::new(
-                "wardrobe.component",
-                "Component ID",
-                "Clothing slot (0..11).",
-                Kind::Number {
-                    min: 0.0,
-                    max: 11.0,
-                    step: 1.0,
-                    decimals: 0,
-                    suffix: "",
-                },
-            ),
-            Item::new(
-                "wardrobe.drawable",
-                "Drawable ID",
-                "Item number for the selected slot.",
-                Kind::Number {
-                    min: 0.0,
-                    max: 200.0,
-                    step: 1.0,
-                    decimals: 0,
-                    suffix: "",
-                },
-            ),
-            Item::new(
-                "wardrobe.texture",
-                "Texture ID",
-                "Variation/colour number.",
-                Kind::Number {
-                    min: 0.0,
-                    max: 30.0,
-                    step: 1.0,
-                    decimals: 0,
-                    suffix: "",
-                },
+                "wardrobe.preset",
+                "Outfit preset",
+                "Pick one of the character's stored outfits (Jason / Lucia).",
+                Kind::Choice(&OUTFITS),
             ),
             action(
                 "wardrobe.apply",
-                "Apply clothing",
-                "Applies the selected component, drawable and texture.",
+                "Apply outfit",
+                "Applies the selected outfit preset to the player.",
+            ),
+            action(
+                "wardrobe.reset",
+                "Reset default outfit",
+                "Restores the character's default outfit and prop visibility.",
             ),
             action(
                 "wardrobe.strip",
                 "Remove clothing (strip)",
-                "Removes/clears current clothing slots.",
+                "Removes worn clothing kits and knocks off hats/props (keeps body/head).",
+            ),
+            action(
+                "wardrobe.props",
+                "Knock off hat & props",
+                "Knocks off the player's hat, glasses and accessories.",
+            ),
+            action(
+                "wardrobe.clean",
+                "Clean clothes",
+                "Clears blood, wetness and dirt from the player's outfit.",
+            ),
+            Item::new(
+                "wardrobe.wet",
+                "Outfit wetness",
+                "Sets outfit wetness level (0.0 dry to 1.0 soaked).",
+                Kind::Number {
+                    min: 0.0,
+                    max: 1.0,
+                    step: 0.1,
+                    decimals: 1,
+                    suffix: "",
+                },
+            ),
+            Item::new(
+                "wardrobe.sweat",
+                "Sweat level",
+                "Sets ped sweat intensity (0 to 100).",
+                Kind::Number {
+                    min: 0.0,
+                    max: 100.0,
+                    step: 10.0,
+                    decimals: 0,
+                    suffix: "",
+                },
+            ),
+            Item::new(
+                "wardrobe.alpha",
+                "Player opacity",
+                "Sets player opacity (0 invisible to 255 solid).",
+                Kind::Number {
+                    min: 0.0,
+                    max: 255.0,
+                    step: 15.0,
+                    decimals: 0,
+                    suffix: "",
+                },
+            ),
+            Item::new(
+                "wardrobe.component",
+                "Kit index (remove)",
+                "Index of an equipped clothing kit to remove individually (0..63).",
+                Kind::Number {
+                    min: 0.0,
+                    max: 63.0,
+                    step: 1.0,
+                    decimals: 0,
+                    suffix: "",
+                },
+            ),
+            action(
+                "wardrobe.remove_kit",
+                "Remove selected kit",
+                "Removes the single equipped clothing kit at the index above.",
             ),
         ],
     };

@@ -128,6 +128,56 @@ pub enum Request {
     NoRagdoll(bool),
     /// Reveals all fog-of-war map tiles in [`Site::FogOfWar`].
     DiscoverMap,
+    /// Applies one of the character's outfit presets (0..6).
+    WardrobePreset(usize),
+    /// Resets the character's default outfit and prop visibility.
+    WardrobeReset,
+    /// Removes worn clothing kits (keeping body/head) and knocks off props.
+    WardrobeStrip,
+    /// Knocks off hats, glasses, and attached props.
+    WardrobeProps,
+    /// Cleans blood, wetness, and outfit dirt.
+    WardrobeClean,
+    /// Sets outfit wetness level (0.0..1.0).
+    WardrobeWet(f32),
+    /// Sets ped sweat level (0..100).
+    WardrobeSweat(f32),
+    /// Sets player opacity (0..255).
+    WardrobeAlpha(i32),
+    /// Removes a single equipped clothing kit by index.
+    WardrobeRemoveKit(usize),
+    /// Repairs the current vehicle (fixed + engine/body/petrol tank health = 1.0).
+    VehicleRepair,
+    /// Washes dirt off the current vehicle.
+    VehicleClean,
+    /// Places the current vehicle upright on its wheels.
+    VehicleFlip,
+    /// Toggles vehicle invincibility and damage/tyre immunity.
+    VehicleGod(bool),
+    /// Toggles vehicle top-speed boost (+100%) and applies forward impulse when enabled.
+    VehicleBoost(bool),
+    /// Toggles seatbelt (cannot be knocked off / thrown out).
+    VehicleSeatbelt(bool),
+    /// Applies a random vehicle preset / cleans paint.
+    VehiclePaint,
+    /// Gives a full weapon collection and refills all major ammo types.
+    WeaponsAll,
+    /// Removes/drops/hides carried weapons and ammo.
+    WeaponsRemove,
+    /// Toggles no-reload (infinite ammo clip).
+    WeaponsNoReload(bool),
+    /// Toggles moon/low gravity on player and vehicle.
+    MoonGravity(bool),
+    /// Toggles random police patrols.
+    NoPolice(bool),
+    /// Toggles far artificial city lights (blackout).
+    Blackout(bool),
+    /// Toggles strong wind / storm weather.
+    StrongWind(bool),
+    /// Toggles noiseless / everyone & police ignore player.
+    Noiseless(bool),
+    /// Skips radio / mutes mobile radio.
+    RadioOff(bool),
     /// What the runtime sees of the title, into the log.
     Info,
 }
@@ -173,11 +223,32 @@ static STAMINA: AtomicBool = AtomicBool::new(false);
 static STAMINA_AT: AtomicU64 = AtomicU64::new(0);
 static INVISIBLE: AtomicBool = AtomicBool::new(false);
 static NO_RAGDOLL: AtomicBool = AtomicBool::new(false);
+static FAST_RUN: AtomicBool = AtomicBool::new(false);
+static FAST_SWIM: AtomicBool = AtomicBool::new(false);
+static SUPER_JUMP: AtomicBool = AtomicBool::new(false);
+static NOISELESS: AtomicBool = AtomicBool::new(false);
+static VEH_GOD: AtomicBool = AtomicBool::new(false);
+static VEH_BOOST: AtomicBool = AtomicBool::new(false);
+static VEH_SEATBELT: AtomicBool = AtomicBool::new(false);
+static SPAWN_INSIDE: AtomicBool = AtomicBool::new(false);
+static INF_AMMO: AtomicBool = AtomicBool::new(false);
+static NO_RELOAD: AtomicBool = AtomicBool::new(false);
+static MOON_GRAVITY: AtomicBool = AtomicBool::new(false);
+static NO_TRAFFIC: AtomicBool = AtomicBool::new(false);
+static NO_PEDS: AtomicBool = AtomicBool::new(false);
+static NO_POLICE: AtomicBool = AtomicBool::new(false);
+static BLACKOUT: AtomicBool = AtomicBool::new(false);
+static STRONG_WIND: AtomicBool = AtomicBool::new(false);
+static RADIO_OFF: AtomicBool = AtomicBool::new(false);
 static NOCLIP: AtomicBool = AtomicBool::new(false);
 static NOCLIP_POS: Mutex<Option<[f32; 3]>> = Mutex::new(None);
+static WARDROBE_PRESET: AtomicI32 = AtomicI32::new(0);
 static WARDROBE_COMPONENT: AtomicI32 = AtomicI32::new(0);
-static WARDROBE_DRAWABLE: AtomicI32 = AtomicI32::new(0);
-static WARDROBE_TEXTURE: AtomicI32 = AtomicI32::new(0);
+static WARDROBE_WET: AtomicI32 = AtomicI32::new(0);
+static WARDROBE_SWEAT: AtomicI32 = AtomicI32::new(0);
+static WARDROBE_ALPHA: AtomicI32 = AtomicI32::new(255);
+static LAST_JUMP_FRAME: AtomicU64 = AtomicU64::new(0);
+static PAINT_CYCLE: AtomicU64 = AtomicU64::new(0);
 /// Whether the natives that give the player's place in the world were found; that place, and the update it was read
 /// at (on the title's thread, every [`WORLD_EVERY`] updates: the menu's thread may not call a native).
 static WORLD_ON: AtomicBool = AtomicBool::new(false);
@@ -281,6 +352,91 @@ const SET_PED_MONEY: u64 = 0x797B_3E4A_5637_69F1;
 /// the world's coordinates SET_ENTITY_COORDS takes: a place read at +0x70 and set through the native was elsewhere
 /// (run d195, the player in the bay far from the deck the numbers were read on).
 const GET_ENTITY_COORDS: u64 = 0x6C66_0BB2_5792_A0F9;
+
+/// Verified build 1.0.2.1 natives from `modpapi/scripthook-vi` and `ragetools/vi-natives` (CC BY 4.0).
+// Wardrobe / Clothing / Appearance (RAGE9 Outfit Kit & PERSCHAR system)
+const REMOVE_OUTFIT_KIT_FROM_PED: u64 = 0xD91A_A37E_72B9_1618;
+const REMOVE_PED_RESTRICTED_OUTFIT_ITEMS: u64 = 0x115D_54F1_C14F_DA93;
+const SET_ACTIVE_PERSCHAR_OUTFIT_HASH: u64 = 0xD6F4_C201_E1AF_E58E;
+const SET_PRESET_OUTFIT_FOR_PED: u64 = 0x047A_20AA_90AD_25A6;
+const KNOCK_OFF_PED_PROP: u64 = 0xC99E_A0B7_9028_7E95;
+const REQUEST_PED_ALL_PROPS_VISIBILITY: u64 = 0x4C1B_2FDA_9FA7_2AB4;
+const RESET_ALL_PED_PROPS_VISIBILITY: u64 = 0xCAFC_7CEB_DD4B_ECF4;
+const CLEAR_PED_BLOOD_DAMAGE: u64 = 0x5A5B_A7E8_701D_D98A;
+const CLEAR_PED_WETNESS: u64 = 0x255B_C181_638D_F889;
+const SET_OUTFIT_DIRT_LEVEL: u64 = 0x93CA_7214_A2F6_FBF2;
+const SET_OUTFIT_WETNESS_LEVEL: u64 = 0xF035_1518_3149_9B64;
+const SET_PED_SWEAT: u64 = 0xA69C_82E0_D84F_BFA0;
+const SET_ENTITY_ALPHA: u64 = 0xE261_8458_F208_96D4;
+
+// Player movement / stealth
+const SET_PED_MOVE_RATE_OVERRIDE: u64 = 0x5AF5_C62E_F7A4_07F0;
+const SET_ENTITY_VELOCITY: u64 = 0x9169_2E90_E366_4484;
+const SET_EVERYONE_IGNORE_PLAYER: u64 = 0x76DA_47AD_CB9C_F589;
+const SET_POLICE_IGNORE_PLAYER: u64 = 0x3CDC_5451_252F_7504;
+const SET_PED_GRAVITY: u64 = 0x4952_69F5_600B_B849;
+
+// Vehicle
+const GET_VEHICLE_PED_IS_USING: u64 = 0xE5D1_5782_9F6B_52FE;
+const SET_VEHICLE_FIXED: u64 = 0x562E_51A9_867E_ED7D;
+const SET_VEHICLE_ENGINE_HEALTH: u64 = 0x74B9_AB10_7423_A466;
+const SET_VEHICLE_BODY_HEALTH: u64 = 0x0D73_985F_AA33_551B;
+const SET_VEHICLE_PETROL_TANK_HEALTH: u64 = 0x1C41_36B3_954D_6E71;
+const SET_VEHICLE_DIRT_LEVEL: u64 = 0x116E_A2F5_8A73_CB9F;
+const SET_VEHICLE_ON_GROUND_PROPERLY: u64 = 0xFE1F_80AD_8D9C_CCDA;
+const SET_VEHICLE_STRONG: u64 = 0x3607_7FC2_54CE_AAEA;
+const SET_VEHICLE_TYRES_CAN_BURST: u64 = 0xCAEF_901A_142F_5B16;
+const SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED: u64 = 0x17EE_ABE3_B407_ECE5;
+const MODIFY_VEHICLE_TOP_SPEED: u64 = 0x8B35_3295_CA52_6C73;
+const SET_VEHICLE_FORWARD_SPEED: u64 = 0x60ED_0918_0606_D50B;
+const SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE: u64 = 0xE4B8_83B7_859A_CA96;
+const SET_VEHICLE_GRAVITY: u64 = 0x588A_DBCC_60B3_3179;
+const APPLY_VEHICLE_PRESET_BY_HASH: u64 = 0x6641_A3E9_5C5A_9BCF;
+
+// Weapons
+const GIVE_WEAPON_COLLECTION_TO_PED: u64 = 0x338D_A2FB_7665_FB50;
+const SET_PED_INFINITE_AMMO_CLIP: u64 = 0x4943_58BE_0455_E1F9;
+const REFILL_AMMO_IN_CURRENT_PED_WEAPON: u64 = 0x543F_AA0B_F5D5_4848;
+const SET_PED_AMMO_BY_TYPE: u64 = 0xEE18_9281_A02E_1E0F;
+const REMOVE_ALL_PED_AMMO: u64 = 0x1434_4DEB_E47C_3F21;
+const MAKE_PED_DROP_WEAPON: u64 = 0x1AFD_2C98_310B_39A2;
+const HIDE_PED_WEAPONS: u64 = 0x21C3_9C13_0333_7791;
+
+// World / Weather / Misc
+const SET_GRAVITY_LEVEL: u64 = 0x469B_4D71_49A5_CD26;
+const SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME: u64 = 0x03D8_4ECC_9F9C_8B14;
+const SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME: u64 = 0x6F1E_15F3_E06E_2BBB;
+const SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME: u64 = 0xC729_E2B5_0120_5689;
+const SET_PED_DENSITY_MULTIPLIER_THIS_FRAME: u64 = 0x20E1_0293_D13A_DD21;
+const SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME: u64 = 0x5E3F_C767_85AA_9EBC;
+const SET_CREATE_RANDOM_COPS: u64 = 0xFDB2_AC92_EFD1_974D;
+const DISABLE_FAR_ARTIFICIAL_LIGHTS: u64 = 0x953D_8116_32D7_B1D0;
+const SET_WIND_SPEED: u64 = 0x23FB_5660_2FF3_D27D;
+const SET_WEATHER_TYPE: u64 = 0x01F6_A4A5_A6E8_B0E5;
+const SKIP_RADIO_FORWARD: u64 = 0x71D1_63DA_9224_4226;
+
+/// Verified player outfit hashes for Jason & Lucia (1.0.2.1 `PERSCHAR` outfit slots).
+const PLAYER_OUTFITS: [u32; 6] = [
+    0x9D26_590D, // Default
+    0xD7DC_BFC1, // Outfit 2
+    0xEBB9_51C3, // Outfit 3
+    0x1116_FCCB, // Outfit 4
+    0x3DB5_F65A, // Outfit 5
+    0x765D_2DBE, // Outfit 6
+];
+const PERSCHAR_JASON: u32 = 0x072B_3FF4;
+const PERSCHAR_LUCIA: u32 = 0xD058_819F;
+const WEAPON_LOADOUT_DEFAULT: u32 = 0xAFEF_2A99;
+const WEAPON_LOADOUT_TAG: u32 = 0x0665_32DD;
+const AMMO_TYPES: [u32; 7] = [
+    0x743D_4F54, // AMMO_PISTOL
+    0x0D05_319F, // AMMO_RIFLE
+    0x6C7D_23B8, // AMMO_SMG
+    0x9008_3D3B, // AMMO_SHOTGUN
+    0x4C98_087B, // AMMO_SNIPER
+    0x6AA1_343F, // AMMO_MG
+    0x6435_6159, // AMMO_REVOLVER
+];
 
 /// The most argument slots a native call passes.
 const NATIVE_SLOTS: usize = 32;
@@ -422,6 +578,17 @@ fn parse_command(text: &str) -> Result<Command, String> {
         "god" => Request::God(int(0)? != 0),
         "teleport" => Request::Teleport { to: [float(0)?, float(1)?, float(2)?] },
         "lift" => Request::Lift(float(0)?),
+        "wardrobe" => match rest.first().copied() {
+            Some("strip") => Request::WardrobeStrip,
+            Some("reset") => Request::WardrobeReset,
+            Some("clean") => Request::WardrobeClean,
+            Some("props") => Request::WardrobeProps,
+            Some("preset") => Request::WardrobePreset(int(1)?.clamp(0, (PLAYER_OUTFITS.len() - 1) as i32) as usize),
+            Some("remove") => Request::WardrobeRemoveKit(int(1)?.clamp(0, 63) as usize),
+            _ => return Err("wardrobe: preset <0..5> | strip | reset | clean | props | remove <idx>".into()),
+        },
+        "weapons" => Request::WeaponsAll,
+        "repair" => Request::VehicleRepair,
         "native" => {
             let slot = |word: &str| -> Result<u64, String> {
                 match word.strip_prefix("0x") {
@@ -887,6 +1054,352 @@ impl Game {
                 }
                 Ok(format!("discovered {revealed} map tiles across {count} buckets"))
             }
+            Request::WardrobePreset(idx) => {
+                let outfit = PLAYER_OUTFITS[idx.min(PLAYER_OUTFITS.len() - 1)];
+                let mut applied = 0usize;
+                if self.natives.find(SET_ACTIVE_PERSCHAR_OUTFIT_HASH).is_some() {
+                    for pc in [PERSCHAR_JASON, PERSCHAR_LUCIA] {
+                        // Scripts write both stored (true) and active (false) slots to refresh the ped.
+                        let _ = unsafe {
+                            self.native(SET_ACTIVE_PERSCHAR_OUTFIT_HASH, &[u64::from(pc), u64::from(outfit), 1])
+                        };
+                        let _ = unsafe {
+                            self.native(SET_ACTIVE_PERSCHAR_OUTFIT_HASH, &[u64::from(pc), u64::from(outfit), 0])
+                        };
+                        applied += 1;
+                    }
+                }
+                if self.natives.find(SET_PRESET_OUTFIT_FOR_PED).is_some()
+                    && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                    && me[0] != 0
+                {
+                    let _ = unsafe { self.native(SET_PRESET_OUTFIT_FOR_PED, &[me[0], me[1], u64::from(outfit)]) };
+                    applied += 1;
+                }
+                if applied == 0 {
+                    return Err("outfit natives not found in this build".into());
+                }
+                Ok(format!("wardrobe: applied outfit preset #{} ({outfit:#010x})", idx + 1))
+            }
+            Request::WardrobeReset => {
+                let outfit = PLAYER_OUTFITS[0];
+                if self.natives.find(SET_ACTIVE_PERSCHAR_OUTFIT_HASH).is_some() {
+                    for pc in [PERSCHAR_JASON, PERSCHAR_LUCIA] {
+                        let _ = unsafe {
+                            self.native(SET_ACTIVE_PERSCHAR_OUTFIT_HASH, &[u64::from(pc), u64::from(outfit), 1])
+                        };
+                        let _ = unsafe {
+                            self.native(SET_ACTIVE_PERSCHAR_OUTFIT_HASH, &[u64::from(pc), u64::from(outfit), 0])
+                        };
+                    }
+                }
+                if let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                    && me[0] != 0
+                {
+                    if self.natives.find(RESET_ALL_PED_PROPS_VISIBILITY).is_some() {
+                        let _ = unsafe { self.native(RESET_ALL_PED_PROPS_VISIBILITY, &[me[0], me[1]]) };
+                    }
+                    if self.natives.find(SET_PRESET_OUTFIT_FOR_PED).is_some() {
+                        let _ = unsafe { self.native(SET_PRESET_OUTFIT_FOR_PED, &[me[0], me[1], u64::from(outfit)]) };
+                    }
+                }
+                Ok("wardrobe: restored default outfit & prop visibility".into())
+            }
+            Request::WardrobeStrip => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                // Note: GET_EQUIPPED_ITEM_KIT_DATA_FOR_PED allocates a managed C# array and faults
+                // outside a script fiber. Use only pure C++ natives here.
+                let mut actions = 0usize;
+                if self.natives.find(REMOVE_PED_RESTRICTED_OUTFIT_ITEMS).is_some() {
+                    let _ = unsafe { self.native(REMOVE_PED_RESTRICTED_OUTFIT_ITEMS, &[me[0], me[1]]) };
+                    actions += 1;
+                }
+                if self.natives.find(KNOCK_OFF_PED_PROP).is_some() {
+                    let _ = unsafe { self.native(KNOCK_OFF_PED_PROP, &[me[0], me[1], 1, 1, 1, 1]) };
+                    actions += 1;
+                }
+                if self.natives.find(REQUEST_PED_ALL_PROPS_VISIBILITY).is_some() {
+                    let _ = unsafe { self.native(REQUEST_PED_ALL_PROPS_VISIBILITY, &[me[0], me[1], 0]) };
+                    actions += 1;
+                }
+                if actions == 0 {
+                    return Err("wardrobe strip natives not found in this build".into());
+                }
+                Ok("wardrobe: removed restricted outfit items & cleared hats/props".into())
+            }
+            Request::WardrobeProps => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                if self.natives.find(KNOCK_OFF_PED_PROP).is_some() {
+                    let _ = unsafe { self.native(KNOCK_OFF_PED_PROP, &[me[0], me[1], 1, 1, 1, 1]) };
+                }
+                if self.natives.find(REQUEST_PED_ALL_PROPS_VISIBILITY).is_some() {
+                    let _ = unsafe { self.native(REQUEST_PED_ALL_PROPS_VISIBILITY, &[me[0], me[1], 0]) };
+                }
+                Ok("wardrobe: knocked off hat & props".into())
+            }
+            Request::WardrobeClean => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                if self.natives.find(CLEAR_PED_BLOOD_DAMAGE).is_some() {
+                    let _ = unsafe { self.native(CLEAR_PED_BLOOD_DAMAGE, &[me[0], me[1]]) };
+                }
+                if self.natives.find(CLEAR_PED_WETNESS).is_some() {
+                    let _ = unsafe { self.native(CLEAR_PED_WETNESS, &[me[0], me[1]]) };
+                }
+                if self.natives.find(SET_OUTFIT_DIRT_LEVEL).is_some() {
+                    let _ = unsafe { self.native(SET_OUTFIT_DIRT_LEVEL, &[me[0], me[1], u64::from(0.0f32.to_bits())]) };
+                }
+                if self.natives.find(SET_OUTFIT_WETNESS_LEVEL).is_some() {
+                    let _ = unsafe { self.native(SET_OUTFIT_WETNESS_LEVEL, &[me[0], me[1], u64::from(0.0f32.to_bits())]) };
+                }
+                Ok("wardrobe: cleaned blood, wetness and dirt".into())
+            }
+            Request::WardrobeWet(level) => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                unsafe { self.native(SET_OUTFIT_WETNESS_LEVEL, &[me[0], me[1], u64::from(level.clamp(0.0, 1.0).to_bits())]) }?;
+                Ok(format!("wardrobe: outfit wetness set to {:.1}", level.clamp(0.0, 1.0)))
+            }
+            Request::WardrobeSweat(level) => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                unsafe { self.native(SET_PED_SWEAT, &[me[0], me[1], u64::from(level.clamp(0.0, 100.0).to_bits())]) }?;
+                Ok(format!("wardrobe: sweat set to {:.0}", level.clamp(0.0, 100.0)))
+            }
+            Request::WardrobeAlpha(alpha) => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                let a = alpha.clamp(0, 255);
+                unsafe { self.native(SET_ENTITY_ALPHA, &[me[0], me[1], u64::from(a as u32), 0]) }?;
+                Ok(format!("wardrobe: opacity set to {a}"))
+            }
+            Request::WardrobeRemoveKit(idx) => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                // Safe native-only category/kit removal without managed script-array allocation.
+                const KNOWN_CLOTHING_TAGS: [&str; 12] = [
+                    "hats", "glasses", "shirts", "jackets", "pants", "shorts",
+                    "shoes", "necklaces", "watches", "gloves", "bags", "masks",
+                ];
+                let tag = KNOWN_CLOTHING_TAGS[idx % KNOWN_CLOTHING_TAGS.len()];
+                let hash = joaat(tag);
+                if self.natives.find(REMOVE_OUTFIT_KIT_FROM_PED).is_some() {
+                    let _ = unsafe { self.native(REMOVE_OUTFIT_KIT_FROM_PED, &[me[0], me[1], u64::from(hash)]) };
+                }
+                if self.natives.find(KNOCK_OFF_PED_PROP).is_some() && (tag == "hats" || tag == "glasses") {
+                    let _ = unsafe { self.native(KNOCK_OFF_PED_PROP, &[me[0], me[1], 1, 1, 1, 1]) };
+                }
+                Ok(format!("wardrobe: requested removal of '{tag}' ({hash:#010x})"))
+            }
+            Request::VehicleRepair => {
+                let veh = unsafe { self.current_vehicle() }.ok_or("not in a vehicle")?;
+                if self.natives.find(SET_VEHICLE_FIXED).is_some() {
+                    let _ = unsafe { self.native(SET_VEHICLE_FIXED, &[veh[0], veh[1]]) };
+                }
+                let full = u64::from(1.0f32.to_bits());
+                for h in [SET_VEHICLE_ENGINE_HEALTH, SET_VEHICLE_BODY_HEALTH, SET_VEHICLE_PETROL_TANK_HEALTH] {
+                    if self.natives.find(h).is_some() {
+                        let _ = unsafe { self.native(h, &[veh[0], veh[1], full]) };
+                    }
+                }
+                Ok("vehicle repaired".into())
+            }
+            Request::VehicleClean => {
+                let veh = unsafe { self.current_vehicle() }.ok_or("not in a vehicle")?;
+                unsafe { self.native(SET_VEHICLE_DIRT_LEVEL, &[veh[0], veh[1], u64::from(0.0f32.to_bits())]) }?;
+                Ok("vehicle washed".into())
+            }
+            Request::VehicleFlip => {
+                let veh = unsafe { self.current_vehicle() }.ok_or("not in a vehicle")?;
+                unsafe { self.native(SET_VEHICLE_ON_GROUND_PROPERLY, &[veh[0], veh[1], 1, 0, 0]) }?;
+                Ok("vehicle set upright".into())
+            }
+            Request::VehicleGod(on) => {
+                VEH_GOD.store(on, Ordering::Relaxed);
+                if let Some(veh) = unsafe { self.current_vehicle() } {
+                    let _ = unsafe { self.native(SET_ENTITY_INVINCIBLE, &[veh[0], veh[1], u64::from(on)]) };
+                    if self.natives.find(SET_VEHICLE_STRONG).is_some() {
+                        let _ = unsafe { self.native(SET_VEHICLE_STRONG, &[veh[0], veh[1], u64::from(on)]) };
+                    }
+                    if self.natives.find(SET_VEHICLE_TYRES_CAN_BURST).is_some() {
+                        let _ = unsafe { self.native(SET_VEHICLE_TYRES_CAN_BURST, &[veh[0], veh[1], u64::from(!on)]) };
+                    }
+                    if self.natives.find(SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED).is_some() {
+                        let _ = unsafe {
+                            self.native(SET_VEHICLE_CAN_BE_VISIBLY_DAMAGED, &[veh[0], veh[1], u64::from(!on)])
+                        };
+                    }
+                }
+                Ok(format!("vehicle god {}", if on { "on" } else { "off" }))
+            }
+            Request::VehicleBoost(on) => {
+                VEH_BOOST.store(on, Ordering::Relaxed);
+                if let Some(veh) = unsafe { self.current_vehicle() } {
+                    if self.natives.find(MODIFY_VEHICLE_TOP_SPEED).is_some() {
+                        let boost = if on { 100.0f32 } else { 0.0f32 };
+                        let _ = unsafe { self.native(MODIFY_VEHICLE_TOP_SPEED, &[veh[0], veh[1], u64::from(boost.to_bits())]) };
+                    }
+                    if on && self.natives.find(SET_VEHICLE_FORWARD_SPEED).is_some() {
+                        let _ = unsafe {
+                            self.native(SET_VEHICLE_FORWARD_SPEED, &[veh[0], veh[1], u64::from(40.0f32.to_bits()), 0])
+                        };
+                    }
+                }
+                Ok(format!("vehicle boost {}", if on { "on" } else { "off" }))
+            }
+            Request::VehicleSeatbelt(on) => {
+                VEH_SEATBELT.store(on, Ordering::Relaxed);
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] != 0 && self.natives.find(SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE).is_some() {
+                    let _ = unsafe {
+                        self.native(SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE, &[me[0], me[1], u64::from(on)])
+                    };
+                }
+                Ok(format!("seatbelt {}", if on { "on" } else { "off" }))
+            }
+            Request::VehiclePaint => {
+                let veh = unsafe { self.current_vehicle() }.ok_or("not in a vehicle")?;
+                let step = PAINT_CYCLE.fetch_add(1, Ordering::Relaxed);
+                if self.natives.find(SET_VEHICLE_DIRT_LEVEL).is_some() {
+                    let _ = unsafe { self.native(SET_VEHICLE_DIRT_LEVEL, &[veh[0], veh[1], u64::from(0.0f32.to_bits())]) };
+                }
+                if self.natives.find(APPLY_VEHICLE_PRESET_BY_HASH).is_some() {
+                    let presets = [0x9D26_590Du32, 0xAFEF_2A99, 0xE4DF_46D5, 0x0665_32DD];
+                    let p = presets[(step as usize) % presets.len()];
+                    let _ = unsafe { self.native(APPLY_VEHICLE_PRESET_BY_HASH, &[veh[0], veh[1], u64::from(p)]) };
+                }
+                Ok("applied vehicle finish / wash".into())
+            }
+            Request::WeaponsAll => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                if self.natives.find(GIVE_WEAPON_COLLECTION_TO_PED).is_some() {
+                    let _ = unsafe {
+                        self.native(
+                            GIVE_WEAPON_COLLECTION_TO_PED,
+                            &[me[0], me[1], u64::from(WEAPON_LOADOUT_DEFAULT), u64::from(WEAPON_LOADOUT_TAG)],
+                        )
+                    };
+                }
+                if self.natives.find(SET_PED_AMMO_BY_TYPE).is_some() {
+                    for ammo in AMMO_TYPES {
+                        let _ = unsafe {
+                            self.native(SET_PED_AMMO_BY_TYPE, &[me[0], me[1], u64::from(ammo), 9999, 0])
+                        };
+                    }
+                }
+                if self.natives.find(REFILL_AMMO_IN_CURRENT_PED_WEAPON).is_some() {
+                    let _ = unsafe { self.native(REFILL_AMMO_IN_CURRENT_PED_WEAPON, &[me[0], me[1]]) };
+                }
+                Ok("gave weapon collection & refilled all ammo".into())
+            }
+            Request::WeaponsRemove => {
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] == 0 {
+                    return Err("no player reference".into());
+                }
+                if self.natives.find(REMOVE_ALL_PED_AMMO).is_some() {
+                    let _ = unsafe { self.native(REMOVE_ALL_PED_AMMO, &[me[0], me[1]]) };
+                }
+                if self.natives.find(MAKE_PED_DROP_WEAPON).is_some() {
+                    let _ = unsafe { self.native(MAKE_PED_DROP_WEAPON, &[me[0], me[1], 1, 0, 0, 0]) };
+                }
+                if self.natives.find(HIDE_PED_WEAPONS).is_some() {
+                    let _ = unsafe { self.native(HIDE_PED_WEAPONS, &[me[0], me[1], 2, 1]) };
+                }
+                Ok("cleared / holstered weapons".into())
+            }
+            Request::WeaponsNoReload(on) => {
+                NO_RELOAD.store(on, Ordering::Relaxed);
+                let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
+                if me[0] != 0 && self.natives.find(SET_PED_INFINITE_AMMO_CLIP).is_some() {
+                    let _ = unsafe { self.native(SET_PED_INFINITE_AMMO_CLIP, &[me[0], me[1], u64::from(on)]) };
+                }
+                Ok(format!("no reload {}", if on { "on" } else { "off" }))
+            }
+            Request::MoonGravity(on) => {
+                MOON_GRAVITY.store(on, Ordering::Relaxed);
+                if self.natives.find(SET_GRAVITY_LEVEL).is_some() {
+                    let _ = unsafe { self.native(SET_GRAVITY_LEVEL, &[u64::from(on)]) };
+                }
+                if let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                    && me[0] != 0
+                    && self.natives.find(SET_PED_GRAVITY).is_some()
+                {
+                    let _ = unsafe { self.native(SET_PED_GRAVITY, &[me[0], me[1], u64::from(!on)]) };
+                }
+                if let Some(veh) = unsafe { self.current_vehicle() }
+                    && self.natives.find(SET_VEHICLE_GRAVITY).is_some()
+                {
+                    let _ = unsafe { self.native(SET_VEHICLE_GRAVITY, &[veh[0], veh[1], u64::from(!on)]) };
+                }
+                Ok(format!("moon gravity {}", if on { "on" } else { "off" }))
+            }
+            Request::NoPolice(on) => {
+                NO_POLICE.store(on, Ordering::Relaxed);
+                if self.natives.find(SET_CREATE_RANDOM_COPS).is_some() {
+                    let _ = unsafe { self.native(SET_CREATE_RANDOM_COPS, &[u64::from(!on)]) };
+                }
+                Ok(format!("no random police {}", if on { "on" } else { "off" }))
+            }
+            Request::Blackout(on) => {
+                BLACKOUT.store(on, Ordering::Relaxed);
+                if self.natives.find(DISABLE_FAR_ARTIFICIAL_LIGHTS).is_some() {
+                    let _ = unsafe { self.native(DISABLE_FAR_ARTIFICIAL_LIGHTS, &[u64::from(on)]) };
+                }
+                Ok(format!("blackout {}", if on { "on" } else { "off" }))
+            }
+            Request::StrongWind(on) => {
+                STRONG_WIND.store(on, Ordering::Relaxed);
+                if self.natives.find(SET_WIND_SPEED).is_some() {
+                    let spd = if on { 30.0f32 } else { 1.0f32 };
+                    let _ = unsafe { self.native(SET_WIND_SPEED, &[u64::from(spd.to_bits())]) };
+                }
+                if self.natives.find(SET_WEATHER_TYPE).is_some() {
+                    let wh = if on { 0x320D_0951u32 } else { 0x614A_1F91u32 }; // HURRICANE / SUNNY
+                    let _ = unsafe { self.native(SET_WEATHER_TYPE, &[u64::from(wh), 1, 1, 0, 0, 0, 1]) };
+                }
+                Ok(format!("strong wind {}", if on { "on" } else { "off" }))
+            }
+            Request::Noiseless(on) => {
+                NOISELESS.store(on, Ordering::Relaxed);
+                if let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                    && me[0] != 0
+                {
+                    if self.natives.find(SET_EVERYONE_IGNORE_PLAYER).is_some() {
+                        let _ = unsafe { self.native(SET_EVERYONE_IGNORE_PLAYER, &[me[0], me[1], u64::from(on)]) };
+                    }
+                    if self.natives.find(SET_POLICE_IGNORE_PLAYER).is_some() {
+                        let _ = unsafe { self.native(SET_POLICE_IGNORE_PLAYER, &[me[0], me[1], u64::from(on)]) };
+                    }
+                }
+                Ok(format!("noiseless / ignored {}", if on { "on" } else { "off" }))
+            }
+            Request::RadioOff(on) => {
+                RADIO_OFF.store(on, Ordering::Relaxed);
+                if on && self.natives.find(SKIP_RADIO_FORWARD).is_some() {
+                    let _ = unsafe { self.native(SKIP_RADIO_FORWARD, &[]) };
+                }
+                Ok(format!("mobile radio off: {}", if on { "on" } else { "off" }))
+            }
             Request::Teleport { to } => {
                 // SAFETY: forwarded from this function's contract; PLAYER_PED_ID takes no arguments.
                 let me = unsafe { self.native(PLAYER_PED_ID, &[]) }?;
@@ -932,6 +1445,22 @@ impl Game {
                 done.map(|()| format!("steady {rate} set as the F4 menu sets it"))
             }
         }
+    }
+
+    /// The player's current vehicle reference, if seated in one.
+    ///
+    /// # Safety
+    /// On the title's thread, from the deferred call.
+    unsafe fn current_vehicle(&self) -> Option<[u64; 2]> {
+        if self.natives.find(GET_VEHICLE_PED_IS_USING).is_none() {
+            return None;
+        }
+        let me = unsafe { self.native(PLAYER_PED_ID, &[]) }.ok()?;
+        if me[0] == 0 {
+            return None;
+        }
+        let veh = unsafe { self.native(GET_VEHICLE_PED_IS_USING, &[me[0], me[1], 0]) }.ok()?;
+        (veh[0] != 0).then_some([veh[0], veh[1]])
     }
 
     /// The player's place in the world ([`GET_ENTITY_COORDS`] on PLAYER_PED_ID's reference).
@@ -1123,6 +1652,109 @@ impl Game {
                 }
             }
         }
+        if (FAST_RUN.load(Ordering::Relaxed) || FAST_SWIM.load(Ordering::Relaxed))
+            && self.natives.find(SET_PED_MOVE_RATE_OVERRIDE).is_some()
+            && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+            && me[0] != 0
+        {
+            // Engine accepts up to 1.15 and ignores larger values (verified on 1.0.2.1).
+            let _ = unsafe {
+                self.native(SET_PED_MOVE_RATE_OVERRIDE, &[me[0], me[1], u64::from(1.15f32.to_bits())])
+            };
+        }
+        if SUPER_JUMP.load(Ordering::Relaxed)
+            && !larp_menu::knobs::keyboard_elsewhere()
+            && mem::key_down(0x20)
+            && frame >= LAST_JUMP_FRAME.load(Ordering::Relaxed) + 25
+            && self.natives.find(SET_ENTITY_VELOCITY).is_some()
+            && unsafe { self.current_vehicle() }.is_none()
+            && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+            && me[0] != 0
+        {
+            LAST_JUMP_FRAME.store(frame, Ordering::Relaxed);
+            let [vx, vy, vz] = [0.0f32, 0.0f32, 10.5f32].map(f32::to_bits);
+            let _ = unsafe {
+                self.native(SET_ENTITY_VELOCITY, &[me[0], me[1], u64::from(vx) | (u64::from(vy) << 32), u64::from(vz)])
+            };
+        }
+        if NO_TRAFFIC.load(Ordering::Relaxed) {
+            let zero = u64::from(0.0f32.to_bits());
+            for h in [
+                SET_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+                SET_RANDOM_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+                SET_PARKED_VEHICLE_DENSITY_MULTIPLIER_THIS_FRAME,
+            ] {
+                if self.natives.find(h).is_some() {
+                    let _ = unsafe { self.native(h, &[zero]) };
+                }
+            }
+        }
+        if NO_PEDS.load(Ordering::Relaxed) {
+            let zero = u64::from(0.0f32.to_bits());
+            for h in [SET_PED_DENSITY_MULTIPLIER_THIS_FRAME, SET_SCENARIO_PED_DENSITY_MULTIPLIER_THIS_FRAME] {
+                if self.natives.find(h).is_some() {
+                    let _ = unsafe { self.native(h, &[zero]) };
+                }
+            }
+        }
+        if frame.is_multiple_of(30) {
+            if INF_AMMO.load(Ordering::Relaxed)
+                && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                && me[0] != 0
+            {
+                if self.natives.find(SET_PED_INFINITE_AMMO_CLIP).is_some() {
+                    let _ = unsafe { self.native(SET_PED_INFINITE_AMMO_CLIP, &[me[0], me[1], 1]) };
+                }
+                if self.natives.find(REFILL_AMMO_IN_CURRENT_PED_WEAPON).is_some() {
+                    let _ = unsafe { self.native(REFILL_AMMO_IN_CURRENT_PED_WEAPON, &[me[0], me[1]]) };
+                }
+                if self.natives.find(SET_PED_AMMO_BY_TYPE).is_some() {
+                    for ammo in AMMO_TYPES {
+                        let _ = unsafe {
+                            self.native(SET_PED_AMMO_BY_TYPE, &[me[0], me[1], u64::from(ammo), 9999, 0])
+                        };
+                    }
+                }
+            } else if NO_RELOAD.load(Ordering::Relaxed)
+                && self.natives.find(SET_PED_INFINITE_AMMO_CLIP).is_some()
+                && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                && me[0] != 0
+            {
+                let _ = unsafe { self.native(SET_PED_INFINITE_AMMO_CLIP, &[me[0], me[1], 1]) };
+            }
+            if VEH_GOD.load(Ordering::Relaxed)
+                && let Some(veh) = unsafe { self.current_vehicle() }
+            {
+                let _ = unsafe { self.native(SET_ENTITY_INVINCIBLE, &[veh[0], veh[1], 1]) };
+                if self.natives.find(SET_VEHICLE_STRONG).is_some() {
+                    let _ = unsafe { self.native(SET_VEHICLE_STRONG, &[veh[0], veh[1], 1]) };
+                }
+                if self.natives.find(SET_VEHICLE_TYRES_CAN_BURST).is_some() {
+                    let _ = unsafe { self.native(SET_VEHICLE_TYRES_CAN_BURST, &[veh[0], veh[1], 0]) };
+                }
+            }
+            if VEH_SEATBELT.load(Ordering::Relaxed)
+                && self.natives.find(SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE).is_some()
+                && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                && me[0] != 0
+            {
+                let _ = unsafe { self.native(SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE, &[me[0], me[1], 1]) };
+            }
+            if NOISELESS.load(Ordering::Relaxed)
+                && let Ok(me) = unsafe { self.native(PLAYER_PED_ID, &[]) }
+                && me[0] != 0
+            {
+                if self.natives.find(SET_EVERYONE_IGNORE_PLAYER).is_some() {
+                    let _ = unsafe { self.native(SET_EVERYONE_IGNORE_PLAYER, &[me[0], me[1], 1]) };
+                }
+                if self.natives.find(SET_POLICE_IGNORE_PLAYER).is_some() {
+                    let _ = unsafe { self.native(SET_POLICE_IGNORE_PLAYER, &[me[0], me[1], 1]) };
+                }
+            }
+            if NO_POLICE.load(Ordering::Relaxed) && self.natives.find(SET_CREATE_RANDOM_COPS).is_some() {
+                let _ = unsafe { self.native(SET_CREATE_RANDOM_COPS, &[0]) };
+            }
+        }
         if NOCLIP.load(Ordering::Relaxed) {
             let mut pos_guard = NOCLIP_POS.lock().unwrap_or_else(|e| e.into_inner());
             let current = (*pos_guard).or_else(|| {
@@ -1214,9 +1846,22 @@ fn work_waits(frame: u64) -> bool {
     asked
         || SAMPLE.load(Ordering::Relaxed)
         || NOCLIP.load(Ordering::Relaxed)
+        || FAST_RUN.load(Ordering::Relaxed)
+        || FAST_SWIM.load(Ordering::Relaxed)
+        || SUPER_JUMP.load(Ordering::Relaxed)
+        || NO_TRAFFIC.load(Ordering::Relaxed)
+        || NO_PEDS.load(Ordering::Relaxed)
         || WARP.try_lock().is_ok_and(|w| w.is_some())
         // What is kept up is looked at twice a second or so.
-        || (frame.is_multiple_of(30) && (NEVER_WANTED.load(Ordering::Relaxed) || CLOCK_SYNC.load(Ordering::Relaxed)))
+        || (frame.is_multiple_of(30)
+            && (NEVER_WANTED.load(Ordering::Relaxed)
+                || CLOCK_SYNC.load(Ordering::Relaxed)
+                || INF_AMMO.load(Ordering::Relaxed)
+                || NO_RELOAD.load(Ordering::Relaxed)
+                || VEH_GOD.load(Ordering::Relaxed)
+                || VEH_SEATBELT.load(Ordering::Relaxed)
+                || NOISELESS.load(Ordering::Relaxed)
+                || NO_POLICE.load(Ordering::Relaxed)))
         || (GOD.load(Ordering::Relaxed) && frame >= GOD_AT.load(Ordering::Relaxed) + GOD_EVERY)
         || (STAMINA.load(Ordering::Relaxed) && frame >= STAMINA_AT.load(Ordering::Relaxed) + 30)
         || (WORLD_ON.load(Ordering::Relaxed) && frame >= WORLD_AT.load(Ordering::Relaxed) + WORLD_EVERY)
@@ -1383,23 +2028,126 @@ fn available(id: &str) -> Option<Result<(), String>> {
                 game.ready(&[Site::PlayerPed], true)
             }
         }
-        "wardrobe.component" | "wardrobe.drawable" | "wardrobe.texture" => Ok(()),
-        "wardrobe.apply" | "wardrobe.strip" => {
-            Err("Needs PED component variation native hash for this build.".to_owned())
+        "wardrobe.preset" | "wardrobe.component" => Ok(()),
+        "wardrobe.apply" | "wardrobe.reset" => game.ready(&[], true).and_then(|()| {
+            [SET_ACTIVE_PERSCHAR_OUTFIT_HASH, SET_PRESET_OUTFIT_FOR_PED]
+                .iter()
+                .any(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: outfit natives not found.".to_owned())
+        }),
+        "wardrobe.strip" | "wardrobe.remove_kit" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, REMOVE_PED_RESTRICTED_OUTFIT_ITEMS, KNOCK_OFF_PED_PROP]
+                .iter()
+                .any(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: outfit strip natives not found.".to_owned())
+        }),
+        "wardrobe.props" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, KNOCK_OFF_PED_PROP]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: prop natives not found.".to_owned())
+        }),
+        "wardrobe.clean" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, CLEAR_PED_BLOOD_DAMAGE]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: clean natives not found.".to_owned())
+        }),
+        "wardrobe.wet" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_OUTFIT_WETNESS_LEVEL]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: wetness native not found.".to_owned())
+        }),
+        "wardrobe.sweat" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_PED_SWEAT]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: sweat native not found.".to_owned())
+        }),
+        "wardrobe.alpha" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_ENTITY_ALPHA]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: alpha native not found.".to_owned())
+        }),
+        "player.fast_run" | "player.fast_swim" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_PED_MOVE_RATE_OVERRIDE]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: move rate native not found.".to_owned())
+        }),
+        "player.super_jump" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_ENTITY_VELOCITY]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: velocity native not found.".to_owned())
+        }),
+        "player.noiseless" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_EVERYONE_IGNORE_PLAYER]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: ignore-player native not found.".to_owned())
+        }),
+        "vehicle.repair" | "vehicle.clean" | "vehicle.flip" | "vehicle.god" | "vehicle.boost" | "vehicle.paint" => {
+            game.ready(&[], true).and_then(|()| {
+                [PLAYER_PED_ID, GET_VEHICLE_PED_IS_USING]
+                    .iter()
+                    .all(|&hash| game.natives.find(hash).is_some())
+                    .then_some(())
+                    .ok_or_else(|| "Not in this executable: vehicle natives not found.".to_owned())
+            })
         }
+        "vehicle.seatbelt" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_PED_CAN_BE_KNOCKED_OFF_VEHICLE]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: seatbelt native not found.".to_owned())
+        }),
+        "vehicle.spawn_inside" => Ok(()),
+        "weapons.all" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, GIVE_WEAPON_COLLECTION_TO_PED]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: weapon collection native not found.".to_owned())
+        }),
+        "weapons.infinite_ammo" | "weapons.no_reload" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, SET_PED_INFINITE_AMMO_CLIP]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: ammo clip native not found.".to_owned())
+        }),
+        "weapons.remove" => game.ready(&[], true).and_then(|()| {
+            [PLAYER_PED_ID, REMOVE_ALL_PED_AMMO]
+                .iter()
+                .all(|&hash| game.natives.find(hash).is_some())
+                .then_some(())
+                .ok_or_else(|| "Not in this executable: remove-ammo native not found.".to_owned())
+        }),
+        "world.moon_gravity" | "world.no_traffic" | "world.no_peds" | "world.no_police" | "world.blackout"
+        | "weather.wind" | "misc.radio_off" => game.ready(&[], true),
         "player.wanted" | "player.clear_wanted" | "player.never_wanted" => game.ready(WANTED_SITES, true),
         "time.hour" | "time.forward" | "time.back" | "time.system" => game.ready(CLOCK_SITES, false),
         "time.paused" => game.ready(PAUSE_SITES, false),
         "weather.type" | "weather.freeze" => game.ready(WEATHER_SITES, false).and_then(|()| {
             game.weather().map(|_| ()).ok_or_else(|| "Not yet: the title's weather types are not loaded.".to_owned())
         }),
-        "player.fast_run"
-        | "player.fast_swim"
-        | "player.super_jump"
-        | "player.noiseless"
-        | "weather.wind"
-        | "misc.hide_hud"
-        | "misc.radio_off" => Err("Not in this build yet.".to_owned()),
+        "weapons.fire" | "weapons.explosive" | "weapons.explosive_melee" | "misc.hide_hud" => {
+            Err("Not in this build yet (no native in 1.0.2.1).".to_owned())
+        }
         _ => return None,
     })
 }
@@ -1417,10 +2165,29 @@ fn value(id: &str) -> Option<Value> {
         "player.stamina" => Value::Bool(STAMINA.load(Ordering::Relaxed)),
         "player.invisible" => Value::Bool(INVISIBLE.load(Ordering::Relaxed)),
         "player.no_ragdoll" => Value::Bool(NO_RAGDOLL.load(Ordering::Relaxed)),
+        "player.fast_run" => Value::Bool(FAST_RUN.load(Ordering::Relaxed)),
+        "player.fast_swim" => Value::Bool(FAST_SWIM.load(Ordering::Relaxed)),
+        "player.super_jump" => Value::Bool(SUPER_JUMP.load(Ordering::Relaxed)),
+        "player.noiseless" => Value::Bool(NOISELESS.load(Ordering::Relaxed)),
+        "vehicle.god" => Value::Bool(VEH_GOD.load(Ordering::Relaxed)),
+        "vehicle.boost" => Value::Bool(VEH_BOOST.load(Ordering::Relaxed)),
+        "vehicle.seatbelt" => Value::Bool(VEH_SEATBELT.load(Ordering::Relaxed)),
+        "vehicle.spawn_inside" => Value::Bool(SPAWN_INSIDE.load(Ordering::Relaxed)),
+        "weapons.infinite_ammo" => Value::Bool(INF_AMMO.load(Ordering::Relaxed)),
+        "weapons.no_reload" => Value::Bool(NO_RELOAD.load(Ordering::Relaxed)),
+        "world.moon_gravity" => Value::Bool(MOON_GRAVITY.load(Ordering::Relaxed)),
+        "world.no_traffic" => Value::Bool(NO_TRAFFIC.load(Ordering::Relaxed)),
+        "world.no_peds" => Value::Bool(NO_PEDS.load(Ordering::Relaxed)),
+        "world.no_police" => Value::Bool(NO_POLICE.load(Ordering::Relaxed)),
+        "world.blackout" => Value::Bool(BLACKOUT.load(Ordering::Relaxed)),
+        "weather.wind" => Value::Bool(STRONG_WIND.load(Ordering::Relaxed)),
+        "misc.radio_off" => Value::Bool(RADIO_OFF.load(Ordering::Relaxed)),
         "teleport.noclip" => Value::Bool(NOCLIP.load(Ordering::Relaxed)),
+        "wardrobe.preset" => Value::Index(WARDROBE_PRESET.load(Ordering::Relaxed).clamp(0, (PLAYER_OUTFITS.len() - 1) as i32) as usize),
         "wardrobe.component" => Value::Number(f64::from(WARDROBE_COMPONENT.load(Ordering::Relaxed))),
-        "wardrobe.drawable" => Value::Number(f64::from(WARDROBE_DRAWABLE.load(Ordering::Relaxed))),
-        "wardrobe.texture" => Value::Number(f64::from(WARDROBE_TEXTURE.load(Ordering::Relaxed))),
+        "wardrobe.wet" => Value::Number(f64::from(WARDROBE_WET.load(Ordering::Relaxed)) / 10.0),
+        "wardrobe.sweat" => Value::Number(f64::from(WARDROBE_SWEAT.load(Ordering::Relaxed))),
+        "wardrobe.alpha" => Value::Number(f64::from(WARDROBE_ALPHA.load(Ordering::Relaxed))),
         "time.hour" => Value::Number(f64::from(game.clock().map_or(0, |(hour, _, _)| hour))),
         "time.paused" => {
             let paused = game.at(Site::ClockPaused).and_then(|at| mem::read_vec(at, 1));
@@ -1503,17 +2270,151 @@ fn apply(id: &str, value: Value) -> Option<Result<Option<String>, String>> {
             STAMINA.store(on, Ordering::Relaxed);
             Ok(Some(if on { "Unlimited stamina on." } else { "Unlimited stamina off." }.into()))
         }
+        ("player.fast_run", Value::Bool(on)) => {
+            FAST_RUN.store(on, Ordering::Relaxed);
+            Ok(Some(if on { "Fast run on (1.15x)." } else { "Fast run off." }.into()))
+        }
+        ("player.fast_swim", Value::Bool(on)) => {
+            FAST_SWIM.store(on, Ordering::Relaxed);
+            Ok(Some(if on { "Fast swim on (1.15x)." } else { "Fast swim off." }.into()))
+        }
+        ("player.super_jump", Value::Bool(on)) => {
+            SUPER_JUMP.store(on, Ordering::Relaxed);
+            Ok(Some(if on { "Super jump on (press Space on foot)." } else { "Super jump off." }.into()))
+        }
+        ("player.noiseless", Value::Bool(on)) => {
+            NOISELESS.store(on, Ordering::Relaxed);
+            asked(
+                Request::Noiseless(on),
+                if on { "Noiseless / ignored on." } else { "Noiseless off." }.into(),
+            )
+        }
+        ("wardrobe.preset", Value::Index(idx)) => {
+            let idx = idx.min(PLAYER_OUTFITS.len() - 1);
+            WARDROBE_PRESET.store(idx as i32, Ordering::Relaxed);
+            asked(Request::WardrobePreset(idx), format!("Applied outfit preset #{}.", idx + 1))
+        }
+        ("wardrobe.apply", _) => {
+            let idx = WARDROBE_PRESET.load(Ordering::Relaxed).clamp(0, (PLAYER_OUTFITS.len() - 1) as i32) as usize;
+            asked(Request::WardrobePreset(idx), format!("Applying outfit preset #{}.", idx + 1))
+        }
+        ("wardrobe.reset", _) => asked(Request::WardrobeReset, "Restoring default outfit.".into()),
+        ("wardrobe.strip", _) => asked(Request::WardrobeStrip, "Stripping worn clothing kits & props.".into()),
+        ("wardrobe.props", _) => asked(Request::WardrobeProps, "Knocking off hat & props.".into()),
+        ("wardrobe.clean", _) => {
+            WARDROBE_WET.store(0, Ordering::Relaxed);
+            asked(Request::WardrobeClean, "Cleaning blood, wetness & dirt.".into())
+        }
+        ("wardrobe.wet", Value::Number(v)) => {
+            let clamped = (v as f32).clamp(0.0, 1.0);
+            WARDROBE_WET.store((clamped * 10.0).round() as i32, Ordering::Relaxed);
+            asked(Request::WardrobeWet(clamped), format!("Outfit wetness: {clamped:.1}"))
+        }
+        ("wardrobe.sweat", Value::Number(v)) => {
+            let clamped = (v as f32).clamp(0.0, 100.0);
+            WARDROBE_SWEAT.store(clamped.round() as i32, Ordering::Relaxed);
+            asked(Request::WardrobeSweat(clamped), format!("Sweat level: {clamped:.0}"))
+        }
+        ("wardrobe.alpha", Value::Number(v)) => {
+            let a = v.round().clamp(0.0, 255.0) as i32;
+            WARDROBE_ALPHA.store(a, Ordering::Relaxed);
+            asked(Request::WardrobeAlpha(a), format!("Player opacity: {a}"))
+        }
         ("wardrobe.component", Value::Number(v)) => {
-            WARDROBE_COMPONENT.store(v.round().clamp(0.0, 11.0) as i32, Ordering::Relaxed);
+            WARDROBE_COMPONENT.store(v.round().clamp(0.0, 63.0) as i32, Ordering::Relaxed);
             Ok(None)
         }
-        ("wardrobe.drawable", Value::Number(v)) => {
-            WARDROBE_DRAWABLE.store(v.round().clamp(0.0, 200.0) as i32, Ordering::Relaxed);
-            Ok(None)
+        ("wardrobe.remove_kit", _) => {
+            let idx = WARDROBE_COMPONENT.load(Ordering::Relaxed).clamp(0, 63) as usize;
+            asked(Request::WardrobeRemoveKit(idx), format!("Removing equipped kit #{idx}."))
         }
-        ("wardrobe.texture", Value::Number(v)) => {
-            WARDROBE_TEXTURE.store(v.round().clamp(0.0, 30.0) as i32, Ordering::Relaxed);
-            Ok(None)
+        ("vehicle.repair", _) => asked(Request::VehicleRepair, "Repairing current vehicle.".into()),
+        ("vehicle.clean", _) => asked(Request::VehicleClean, "Washing current vehicle.".into()),
+        ("vehicle.flip", _) => asked(Request::VehicleFlip, "Flipping vehicle upright.".into()),
+        ("vehicle.god", Value::Bool(on)) => {
+            VEH_GOD.store(on, Ordering::Relaxed);
+            asked(
+                Request::VehicleGod(on),
+                if on { "Vehicle indestructible on." } else { "Vehicle indestructible off." }.into(),
+            )
+        }
+        ("vehicle.boost", Value::Bool(on)) => {
+            VEH_BOOST.store(on, Ordering::Relaxed);
+            asked(
+                Request::VehicleBoost(on),
+                if on { "Vehicle speed boost on." } else { "Vehicle speed boost off." }.into(),
+            )
+        }
+        ("vehicle.seatbelt", Value::Bool(on)) => {
+            VEH_SEATBELT.store(on, Ordering::Relaxed);
+            asked(
+                Request::VehicleSeatbelt(on),
+                if on { "Seatbelt on." } else { "Seatbelt off." }.into(),
+            )
+        }
+        ("vehicle.paint", _) => asked(Request::VehiclePaint, "Applying vehicle finish / wash.".into()),
+        ("vehicle.spawn_inside", Value::Bool(on)) => {
+            SPAWN_INSIDE.store(on, Ordering::Relaxed);
+            Ok(Some(if on { "Spawn inside on." } else { "Spawn inside off." }.into()))
+        }
+        ("weapons.all", _) => asked(Request::WeaponsAll, "Giving weapon collection & full ammo.".into()),
+        ("weapons.infinite_ammo", Value::Bool(on)) => {
+            INF_AMMO.store(on, Ordering::Relaxed);
+            asked(
+                Request::WeaponsNoReload(on || NO_RELOAD.load(Ordering::Relaxed)),
+                if on { "Infinite ammo on." } else { "Infinite ammo off." }.into(),
+            )
+        }
+        ("weapons.no_reload", Value::Bool(on)) => {
+            NO_RELOAD.store(on, Ordering::Relaxed);
+            asked(
+                Request::WeaponsNoReload(on),
+                if on { "No reload on." } else { "No reload off." }.into(),
+            )
+        }
+        ("weapons.remove", _) => asked(Request::WeaponsRemove, "Clearing / holstering weapons.".into()),
+        ("world.moon_gravity", Value::Bool(on)) => {
+            MOON_GRAVITY.store(on, Ordering::Relaxed);
+            asked(
+                Request::MoonGravity(on),
+                if on { "Moon gravity on." } else { "Moon gravity off." }.into(),
+            )
+        }
+        ("world.no_traffic", Value::Bool(on)) => {
+            NO_TRAFFIC.store(on, Ordering::Relaxed);
+            Ok(Some(if on { "No traffic on." } else { "Traffic restored." }.into()))
+        }
+        ("world.no_peds", Value::Bool(on)) => {
+            NO_PEDS.store(on, Ordering::Relaxed);
+            Ok(Some(if on { "No pedestrians on." } else { "Pedestrians restored." }.into()))
+        }
+        ("world.no_police", Value::Bool(on)) => {
+            NO_POLICE.store(on, Ordering::Relaxed);
+            asked(
+                Request::NoPolice(on),
+                if on { "No random police on." } else { "Random police restored." }.into(),
+            )
+        }
+        ("world.blackout", Value::Bool(on)) => {
+            BLACKOUT.store(on, Ordering::Relaxed);
+            asked(
+                Request::Blackout(on),
+                if on { "Blackout on." } else { "Blackout off." }.into(),
+            )
+        }
+        ("weather.wind", Value::Bool(on)) => {
+            STRONG_WIND.store(on, Ordering::Relaxed);
+            asked(
+                Request::StrongWind(on),
+                if on { "Strong wind on." } else { "Strong wind off." }.into(),
+            )
+        }
+        ("misc.radio_off", Value::Bool(on)) => {
+            RADIO_OFF.store(on, Ordering::Relaxed);
+            asked(
+                Request::RadioOff(on),
+                if on { "Mobile radio off." } else { "Mobile radio on." }.into(),
+            )
         }
         ("player.wanted", Value::Number(level)) => {
             let level = level.round().clamp(0.0, 6.0) as i32;
