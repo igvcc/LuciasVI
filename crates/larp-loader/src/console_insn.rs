@@ -50,9 +50,6 @@ const WINDOW: usize = 64;
 /// The most bytes one exception zeroes in a loop; the loop resumes with the
 /// next exception.
 const ZERO_BUDGET: u64 = 1 << 30;
-/// The answers a remembered region gives before it is forgotten, so that a
-/// region freed or protected meanwhile does not stay writable for long.
-const REGION_USES: u32 = 4096;
 /// The answers a remembered next page gives before it is forgotten, so that
 /// a page freed or protected meanwhile does not stay readable for long: the
 /// same allowance as a region's.
@@ -401,37 +398,37 @@ fn zero_loop_run(rax: u64, limit: u64, max: u64) -> Run {
 /// Writable regions Windows named, remembered by a thread.
 #[derive(Debug, Clone, Copy)]
 struct Regions {
-    /// Start, end, answers left (0: the slot is empty).
-    slots: [(u64, u64, u32); 4],
+    /// Start and end; equal means the slot is empty.
+    slots: [(u64, u64); 4],
     /// The slot the next region takes.
     next: usize,
 }
 
 impl Regions {
     const EMPTY: Regions = Regions {
-        slots: [(0, 0, 0); 4],
+        slots: [(0, 0); 4],
         next: 0,
     };
 
-    /// The end of a remembered region that holds `at`; each answer is one of
-    /// the region's [`REGION_USES`].
-    fn find(&mut self, at: u64) -> Option<u64> {
-        let slot = self
-            .slots
-            .iter_mut()
-            .find(|(start, end, uses)| *uses > 0 && *start <= at && at < *end)?;
-        slot.2 -= 1;
-        Some(slot.1)
+    /// The end of a remembered region that holds `at`. A region is
+    /// remembered until its slot is taken by another: the answer only decides
+    /// how many lines one exception zeroes, and a line's write itself decides
+    /// whether it may be written (see the module).
+    fn find(&self, at: u64) -> Option<u64> {
+        self.slots
+            .iter()
+            .find(|(start, end)| *start <= at && at < *end)
+            .map(|(_, end)| *end)
     }
 
     fn remember(&mut self, start: u64, end: u64) {
         let i = self
             .slots
             .iter()
-            .position(|s| s.2 == 0)
+            .position(|(start, end)| start == end)
             .unwrap_or(self.next % self.slots.len());
         if let Some(slot) = self.slots.get_mut(i) {
-            *slot = (start, end, REGION_USES);
+            *slot = (start, end);
         }
         self.next = (i + 1) % self.slots.len();
     }
@@ -729,12 +726,7 @@ fn query(at: u64) -> Option<MEMORY_BASIC_INFORMATION> {
 /// thread remembers no such region.
 #[cfg(windows)]
 fn writable_end(at: u64) -> Option<u64> {
-    let remembered = REGIONS.try_with(|r| {
-        let mut regions = r.get();
-        let end = regions.find(at);
-        r.set(regions);
-        end
-    });
+    let remembered = REGIONS.try_with(|r| r.get().find(at));
     if let Ok(Some(end)) = remembered {
         return Some(end);
     }
@@ -850,5 +842,38 @@ mod tests {
         assert_eq!(answers.get(0x1_000), None);
         answers.put(0x1_000, false);
         assert_eq!(answers.get(0x1_000), Some(false));
+    }
+
+    #[test]
+    fn a_remembered_region_answers_ten_thousand_times() {
+        let mut regions = Regions::EMPTY;
+        regions.remember(0x1000, 0x2000);
+        for _ in 0..10_000 {
+            assert_eq!(regions.find(0x1000), Some(0x2000));
+        }
+    }
+
+    #[test]
+    fn a_region_answers_only_inside_itself() {
+        let mut regions = Regions::EMPTY;
+        regions.remember(0x1000, 0x2000);
+        assert_eq!(regions.find(0x0fff), None);
+        assert_eq!(regions.find(0x1fff), Some(0x2000));
+        assert_eq!(regions.find(0x2000), None);
+    }
+
+    #[test]
+    fn a_fifth_region_takes_the_oldest_slot() {
+        let mut regions = Regions::EMPTY;
+        regions.remember(0x1000, 0x2000);
+        regions.remember(0x3000, 0x4000);
+        regions.remember(0x5000, 0x6000);
+        regions.remember(0x7000, 0x8000);
+        regions.remember(0x9000, 0xa000);
+        assert_eq!(regions.find(0x1000), None);
+        assert_eq!(regions.find(0x3000), Some(0x4000));
+        assert_eq!(regions.find(0x5000), Some(0x6000));
+        assert_eq!(regions.find(0x7000), Some(0x8000));
+        assert_eq!(regions.find(0x9000), Some(0xa000));
     }
 }
