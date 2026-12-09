@@ -2194,6 +2194,7 @@ impl HostTexture {
     }
 
     #[cfg(test)]
+    #[allow(dead_code)]
     pub(crate) fn for_test(texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource) -> HostTexture {
         HostTexture::new(texture, 0)
     }

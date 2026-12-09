@@ -13845,6 +13845,7 @@ impl HostList {
     }
 
     /// Keeps two objects alive until the list is reset under a single lock.
+    #[allow(dead_code)]
     pub(crate) fn keep_pair(&self, a: &impl Interface, b: &impl Interface) {
         let mut deferred = self.deferred();
         if deferred.kept_ids.insert(a.as_raw() as usize)

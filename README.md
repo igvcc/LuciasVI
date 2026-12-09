@@ -43,6 +43,7 @@ Double-click the executable to open the GUI launcher — or pass CLI subcommands
 | `F4` | Open / close Mod Menu |
 | `F9` | Toggle Apple Glass Performance HUD (FPS, frametime, VRAM, CPU%) |
 | `F10` | Open live Settings Menu (changes apply immediately without restart) |
+| `F12` | Save native full-resolution PNG screenshot (`%LOCALAPPDATA%\Lucias\screenshots\`) |
 
 ---
 

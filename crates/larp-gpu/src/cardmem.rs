@@ -479,6 +479,7 @@ pub(crate) fn may_place(bytes: u64) -> bool {
 }
 
 /// Read-only headroom check against the 80% card budget without mutating `PLACED_SINCE`.
+#[allow(dead_code)]
 pub(crate) fn has_card_headroom(bytes: u64) -> bool {
     let Some(f) = figures() else { return true };
     f.used + PLACED_SINCE.load(Relaxed) + bytes <= f.budget / 10 * 8

@@ -650,6 +650,7 @@ fn null_fill_count(sampler: bool, count: u32, size: u32) -> u32 {
 /// Staging block size for `fill_null`: at most 64K descriptors, and no more
 /// than the slots filled.
 #[inline]
+#[allow(dead_code)]
 fn null_fill_block_size(total: u32) -> u32 {
     total.min(1 << 16)
 }

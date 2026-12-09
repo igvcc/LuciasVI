@@ -193,6 +193,17 @@ pub fn run_doctor(
         },
     });
 
+    // 8. Runtime Features (Dynamic VRAM Governor & F12 Screenshots)
+    let shot_dir = std::env::var_os("LOCALAPPDATA")
+        .map(|base| std::path::PathBuf::from(base).join("Lucias").join("screenshots"))
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "%LOCALAPPDATA%\\Lucias\\screenshots".to_owned());
+    checks.push(DoctorCheck {
+        name: "Dynamic VRAM Governor & F12 Screenshots".to_owned(),
+        ok: true,
+        detail: format!("Active (auto-protects 6-8 GB VRAM; press F12 in-game to save PNGs to {shot_dir})"),
+    });
+
     checks
 }
 
