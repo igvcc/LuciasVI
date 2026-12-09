@@ -5,13 +5,13 @@
 ### Q: Why does the game suddenly drop to 3–15 FPS after 1–2+ hours of playing on an 8 GB GPU?
 **A:** On 8 GB VRAM cards (e.g. RTX 3070 / RTX 4060), long driving sessions in dense city areas can fill dedicated VRAM and cause Windows WDDM to spill textures over PCIe into system RAM.
 - **Immediate fix without restarting (keep your save!)**: Press **`F10`** in-game → switch **Upscaler Mode** to `Performance` (or toggle `Frame Generation` Off → On after 2 seconds). This rebuilds render targets and immediately frees VRAM so you can safely reach a save point.
-- **Permanent fix**: Use the **Series S Smooth** preset (or click **✨ Auto-Optimize for My PC**), which sets `TD=2`, `LARP_PLACE_PCT=78`, `LARP_KEPT_MIPS_MB=64`, and `stream_budget=3600`.
+- **Permanent fix**: Use the **Series S Smooth** preset (or click **✨ Auto-Optimize for My PC**), which sets `TD=2`, `LARP_PLACE_PCT=78`, `LARP_KEPT_MIPS_MB=64`, and `stream_budget=4000`.
 
 ---
 
 ### Q: The HUD / UI (like the fuel gauge) animates smoothly, but the game world briefly freezes while driving!
 **A:** That happens when `stream_budget` is set too low (e.g. `2800 MB`), causing the world streamer to refuse map/collision chunks while you drive fast.
-- **Fix:** Set **Stream Budget** in Quick Settings to **`3600`** (for 8 GB cards) or **`Default`** (for 12–16+ GB cards).
+- **Fix:** Set **Stream Budget** in Quick Settings to **`4000`** (for 8 GB cards) or **`Default`** (for 12–16+ GB cards).
 
 ---
 

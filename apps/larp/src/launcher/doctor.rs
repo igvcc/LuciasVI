@@ -223,6 +223,50 @@ pub fn run_repair(paths: &WorkspacePaths) -> String {
     format!("Repair complete: stopped {stopped} process(es), cleaned {removed} stale log file(s).")
 }
 
+/// Copies the save-data directory (`data/`) into a timestamped folder under
+/// `%LOCALAPPDATA%\Lucias\save-backups\` so players can snapshot saves in one click.
+pub fn backup_saves(paths: &WorkspacePaths) -> Result<String, String> {
+    let backup_root = std::env::var_os("LOCALAPPDATA")
+        .map(|b| std::path::PathBuf::from(b).join("Lucias").join("save-backups"))
+        .unwrap_or_else(|| paths.root_dir.join("save-backups"));
+    backup_saves_to(&paths.data_dir, &backup_root)
+}
+
+fn backup_saves_to(src_dir: &Path, backup_root: &Path) -> Result<String, String> {
+    if !src_dir.is_dir() {
+        return Err(format!("No save folder found yet at {}", src_dir.display()));
+    }
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let dst = backup_root.join(format!("backup-{secs}"));
+    let count = copy_dir_recursive(src_dir, &dst).map_err(|e| format!("Backup failed: {e}"))?;
+    if count == 0 {
+        let _ = std::fs::remove_dir_all(&dst);
+        return Err("Save folder is empty — nothing to back up yet.".to_owned());
+    }
+    Ok(format!("Backed up {count} file(s) to {}", dst.display()))
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<usize> {
+    std::fs::create_dir_all(dst)?;
+    let mut copied = 0usize;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let ty = entry.file_type()?;
+        let from = entry.path();
+        let to = dst.join(entry.file_name());
+        if ty.is_dir() {
+            copied += copy_dir_recursive(&from, &to)?;
+        } else if ty.is_file() {
+            std::fs::copy(&from, &to)?;
+            copied += 1;
+        }
+    }
+    Ok(copied)
+}
+
 /// Parses live telemetry from `logs/play.log.err` (preferred while running) or `logs/play.log`.
 pub fn read_telemetry(paths: &WorkspacePaths) -> Telemetry {
     let err_path = paths.logs_dir.join("play.log.err");
@@ -314,5 +358,21 @@ mod tests {
         assert_eq!(t.p99, "44.1 ms");
         assert_eq!(t.vram, "5513 / 7078 MB");
         assert_eq!(t.pager_refusals, "0");
+    }
+
+    #[test]
+    fn backup_saves_to_copies_nested_save_files() {
+        let base = std::env::temp_dir().join(format!("lucias-backup-test-{}", std::process::id()));
+        let src = base.join("data");
+        let dst_root = base.join("backups");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(src.join("7952987A")).unwrap();
+        std::fs::write(src.join("7952987A").join("slot0.sav"), b"save-bytes").unwrap();
+        std::fs::write(src.join("settings.ini"), b"upscaler = dlss\n").unwrap();
+
+        let msg = backup_saves_to(&src, &dst_root).expect("backup should succeed");
+        assert!(msg.contains("2 file(s)"), "unexpected message: {msg}");
+
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

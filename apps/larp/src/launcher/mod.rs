@@ -27,7 +27,10 @@ use self::bundle::{RuntimePaths, ensure_runtime};
 use self::config::{
     CustomBuild, LauncherConfig, WorkspacePaths, apply_preset, get_ini_key, load_config, save_config, set_ini_key,
 };
-use self::doctor::{DoctorCheck, Telemetry, read_telemetry, run_doctor, run_repair, running_game_processes, stop_game_processes};
+use self::doctor::{
+    DoctorCheck, Telemetry, backup_saves, read_telemetry, run_doctor, run_repair, running_game_processes,
+    stop_game_processes,
+};
 use self::hardware::{HardwareInfo, detect, detect_ram, recommend};
 use self::runner::{BuildEntry, launch_build, list_builds};
 
@@ -66,6 +69,7 @@ enum IpcRequest {
     StopGame,
     RunDoctor,
     RunRepair,
+    BackupSaves,
     SelectGameDir,
     AddBuild,
     RemoveBuild { build_id: String },
@@ -298,6 +302,13 @@ fn handle_ipc(req: IpcRequest, state: &Arc<Mutex<AppState>>) -> StatusPayload {
             let msg = run_repair(&s.paths);
             let checks = run_doctor(&s.paths, &s.cfg, &s.hw, &s.rt);
             s.snapshot(Some(msg), Some(checks))
+        }
+        IpcRequest::BackupSaves => {
+            let msg = match backup_saves(&s.paths) {
+                Ok(ok) => ok,
+                Err(err) => err,
+            };
+            s.snapshot(Some(msg), None)
         }
         IpcRequest::SelectGameDir => {
             if let Some(folder) = rfd::FileDialog::new()

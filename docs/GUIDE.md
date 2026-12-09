@@ -30,7 +30,7 @@ Both files are **100% self-contained**: on first launch, the embedded runtime fi
 
 ## 3. Understanding the 1-Click Presets
 
-- **Series S Smooth (`8 GB BEST`)**: 1080p Balanced DLSS/FSR, Frame Generation 2×/3×, `TD=2`, `3600 MB` stream budget, `78%` VRAM placement cap + automatic **Dynamic VRAM Governor**. Designed for **multi-hour stutter-free sessions** (~75–86 FPS with DLSS FG 3×) on 8 GB GPUs like the RTX 3070 / RX 6700 / RTX 4060.
+- **Series S Smooth (`8 GB BEST`)**: 1080p Balanced DLSS/FSR, Frame Generation 2×/3×, `TD=2`, `4000 MB` stream budget (`0` pager refusals), `78%` VRAM placement cap + automatic **Dynamic VRAM Governor**. Designed for **multi-hour stutter-free sessions** (~80–95 FPS with DLSS FG 3×) on 8 GB GPUs like the RTX 3070 / RX 6700 / RTX 4060.
 - **Series X Balanced (`HIGH 1080P`)**: Xbox Series X lighting, fixed 32-lane shadows & 3D volumetric clouds at 1080p Balanced with sharper `TD=1` textures (~72–86 FPS with DLSS FG 3× on 8 GB GPUs, ~6.4 GB VRAM). Recommended for 8–12+ GB GPUs.
 - **Series X Native 1080p (`100% DLAA`)**: Full native `1920×1080` rendering with zero downscaling. Best on 12–16+ GB GPUs or paired with FG 2×/3×.
 - **Turbo (`6 GB MAX FPS`)**: 720p upscaled, low shadows, `2400 MB` stream budget. Built for 6 GB VRAM cards and maximum framerate.

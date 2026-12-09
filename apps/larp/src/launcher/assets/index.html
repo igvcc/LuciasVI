@@ -247,6 +247,7 @@
     <div class="nav-right">
       <div class="pill-status"><span class="dot" id="statusDot"></span><span id="statusText">Ready</span></div>
       <button class="nav-btn" onclick="openDoctor()">🩺 Doctor</button>
+      <button class="nav-btn" onclick="send({cmd:'backup_saves'})">💾 Backup</button>
       <button class="nav-btn" onclick="send({cmd:'open_path', kind:'screenshots'})">📸 Shots</button>
       <button class="nav-btn" onclick="send({cmd:'open_path', kind:'folder'})">📂 Folder</button>
       <button class="nav-btn" onclick="send({cmd:'open_path', kind:'logs'})">📄 Logs</button>
@@ -255,9 +256,9 @@
 
   <section class="hero">
     <div class="hero-content">
-      <div class="hero-kicker" id="heroKicker">UNIFIED LAUNCHER &amp; EMULATOR • v1.1.0</div>
+      <div class="hero-kicker" id="heroKicker">UNIFIED LAUNCHER &amp; EMULATOR • v1.2.0</div>
       <h1 class="hero-title" id="heroTitle">Lucia's Series S (Smooth)</h1>
-      <p class="hero-desc" id="heroDesc">Single-file Rust launcher and Xbox Series runtime with 3× faster CPU prep, Dynamic VRAM Governor, dedicated FG present queue, F4/F9/F10 overlays, and F12 PNG screenshots.</p>
+      <p class="hero-desc" id="heroDesc">Single-file Rust launcher and Xbox Series runtime with 6× faster CPU prep (3.2 ms), WaitOnAddress fence sync, 0-refusal 4000 MB streaming, Dynamic VRAM Governor, dedicated FG present queue, F4/F9/F10 overlays, and F12 PNG screenshots.</p>
 
       <div class="setup-banner" id="setupBanner">
         <span><b>First-time setup:</b> Select the folder containing <code>game_scarlett_master.exe</code> to play.</span>
