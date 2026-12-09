@@ -209,6 +209,9 @@ fn spawn_self_emulator(
     if rt.dir.join("streamline").is_dir() {
         cmd.env("LARP_STREAMLINE_DIR", rt.dir.join("streamline"));
     }
+    if rt.dir.join("SDL3.dll").is_file() {
+        cmd.env("LARP_SDL_PATH", &rt.dir);
+    }
     cmd.env("LARP_DS_TRIGGERS", "1");
     cmd.env("LARP_PROMPTS", &cfg.prompts);
     cmd.env("LARP_TRAINER", if cfg.trainer { "1" } else { "0" });
