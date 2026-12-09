@@ -52,8 +52,9 @@
 
 ---
 
-### Q: Where are my saves, settings, and launcher config stored?
+### Q: Where are my saves, settings, screenshots, and launcher config stored?
 - **Game saves & `settings.ini`**: `<folder_next_to_exe>\data\7952987A\`
+- **Native `F12` screenshots**: `%LOCALAPPDATA%\Lucias\screenshots\` (override with `LARP_SCREENSHOT_DIR`)
 - **Shader pipeline cache**: `<folder_next_to_exe>\cache\`
 - **Launcher settings & custom builds**: `%APPDATA%\LuciasLauncher\config.json`
 - **Auto-extracted runtime files** *(when running standalone)*: `%LOCALAPPDATA%\Lucias\runtime\`

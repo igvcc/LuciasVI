@@ -17,11 +17,13 @@ Double-click the executable to open the GUI launcher — or pass CLI subcommands
 - **Universal Hardware Auto-Detection (NVIDIA, AMD, Intel Arc)**:
   - Native Win32 DXGI probe detects your GPU vendor, exact dedicated VRAM, CPU thread count, and free system RAM.
   - **1-Click Auto-Optimize**: Automatically selects **DLSS + DLSS FG** on NVIDIA or **FSR 3.1 + FSR FG** on AMD / Intel Arc, plus safe VRAM placement ceilings (`LARP_PLACE_PCT`), mip caps, and `stream_budget` per VRAM tier (`6 GB`, `8 GB`, `12 GB`, `16+ GB`).
-- **Built-in Performance Optimizations**:
-  - **AVX2 BCPack** (`1.6–1.77×` faster texture decompression on modern CPUs).
-  - **RT Counters in Local VRAM** (`PR #2335` + `#995`) — eliminates PCIe atomic stalls in RaytraceVBuffer compute shaders (`>1.0 ms` GPU savings).
-  - **Memory & GPU Queue Improvements** — upload heap thrash elimination, 4-thread texture detiling, mip deduplication, command allocator pool capping, `draw.rs` state deduplication, `0.5 ms` Windows timer resolution, and VRAM Guard.
-  - **In-Game Overlays**: Apple Glass `F9` performance HUD, `F10` live settings menu, and `F4` Mod Menu.
+- **Built-in Performance, Graphics & Stability Optimizations (`v1.1.0`)**:
+  - **3× Faster CPU Frame Prep** (`19.9 ms -> 6.5 ms`) — sharded lock-free pipeline pack with LRU eviction, inline 4-byte `TableSlab` bump allocator, batched `SHADER_READ` texture transitions, batched `HostList::keep`, deduplicated `Constants::At` SRVs, cached `rt::heap_structures`, and skipped redundant `State::clear` on recycled lists.
+  - **Dedicated Frame Generation Present Queue** — evenly paces generated frames (NGX DLSS-G, FSR 3.1, MVFG, DittoSR) on a dedicated present queue so motion is genuinely smooth instead of bunched in pairs, plus full Streamline DLSS FG 3× + FidelityFX loader-folder fix.
+  - **Graphics Correctness** — exact 32-lane NVIDIA tiled shadows (`#432`), addrlib thick 3D depth-slab mip chain for smooth volumetric clouds (`#3845`), multi-wave `s_barrier` fix, SSR 4×4 fix, and NVIDIA mesh-shader fix.
+  - **Dynamic DXGI VRAM Pressure Governor & Device-Removed Protection** — automatically steps down streamed texture detail under sustained VRAM pressure and recovers when headroom returns (`LARP_DYNAMIC_VRAM`), keeps empty texture heaps mapped with a 10 s grace period to prevent late-read `DEVICE_REMOVED` faults, plus hardens GPU memory/pager bounds.
+  - **Fast Streaming & Reliability** — 4× faster DirectStorage reads, parallel 1..=4 worker texture detiling with tail work-stealing, AVX2 BCPack (`1.77×`), RT counters in local VRAM, save retry backoff against transient FS locks, and native full-resolution **`F12` PNG screenshots**.
+  - **In-Game Overlays**: Apple Glass `F9` performance HUD, `F10` live settings menu, `F4` Mod Menu, and `F12` PNG screenshots.
 - **Zero Hardcoded Paths**:
   - Automatically discovers its workspace relative to the executable, stores persistent launcher preferences in `%APPDATA%\LuciasLauncher\config.json`, auto-discovers sibling engine builds, and supports adding any custom `.exe` / `.cmd` build via native Windows file dialogs.
 
@@ -100,7 +102,7 @@ apps/
         bundle.rs                # Self-extracting runtime archive manager
         config.rs                # Portable path discovery, comment-preserving INI editor, presets
         runner.rs                # Self-reexec emulator spawner + external build discovery
-        doctor.rs                # Win32 process monitor, 7-point System Doctor, 1-click Repair, telemetry
+        doctor.rs                # Win32 process monitor, 8-point System Doctor, 1-click Repair, telemetry
         assets/                  # Embedded English Netflix/Glass UI (index.html) & artwork
 crates/
   larp-core/                     # Core config, switches, i18n
