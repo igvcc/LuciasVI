@@ -5,7 +5,7 @@
 ### Q: Why does the game suddenly drop to 3–15 FPS after 1–2+ hours of playing on an 8 GB GPU?
 **A:** On 8 GB VRAM cards (e.g. RTX 3070 / RTX 4060), long driving sessions in dense city areas can fill dedicated VRAM and cause Windows WDDM to spill textures over PCIe into system RAM.
 - **Immediate fix without restarting (keep your save!)**: Press **`F10`** in-game → switch **Upscaler Mode** to `Performance` (or toggle `Frame Generation` Off → On after 2 seconds). This rebuilds render targets and immediately frees VRAM so you can safely reach a save point.
-- **Permanent fix**: Use the **Series S Smooth** preset (or click **✨ Auto-Optimize for My PC**), which sets `TD=2`, `LARP_PLACE_PCT=78`, `LARP_KEPT_MIPS_MB=64`, and `stream_budget=4000`.
+- **Permanent fix**: Use the **Series S Smooth** preset (or click **✨ Auto-Optimize for My PC**), which sets `TD=2`, `LUCIAS_PLACE_PCT=78`, `LUCIAS_KEPT_MIPS_MB=64`, and `stream_budget=4000`.
 
 ---
 
@@ -54,7 +54,7 @@
 
 ### Q: Where are my saves, settings, screenshots, and launcher config stored?
 - **Game saves & `settings.ini`**: `<folder_next_to_exe>\data\7952987A\`
-- **Native `F12` screenshots**: `%LOCALAPPDATA%\Lucias\screenshots\` (override with `LARP_SCREENSHOT_DIR`)
+- **Native `F12` screenshots**: `%LOCALAPPDATA%\Lucias\screenshots\` (override with `LUCIAS_SCREENSHOT_DIR`)
 - **Shader pipeline cache**: `<folder_next_to_exe>\cache\`
 - **Launcher settings & custom builds**: `%APPDATA%\LuciasLauncher\config.json`
 - **Auto-extracted runtime files** *(when running standalone)*: `%LOCALAPPDATA%\Lucias\runtime\`

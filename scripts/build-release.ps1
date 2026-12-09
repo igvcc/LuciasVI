@@ -19,7 +19,7 @@ if ([string]::IsNullOrWhiteSpace($OutDir)) {
 }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 
-$running = Get-Process -Name 'larp', 'game_scarlett_master', 'Lucias-Zen3', 'Lucias-Universal' -ErrorAction SilentlyContinue
+$running = Get-Process -Name 'lucias', 'game_scarlett_master', 'Lucias-Zen3', 'Lucias-Universal' -ErrorAction SilentlyContinue
 if ($running) {
     Write-Warning "Detected running game/launcher processes ($($running.Name -join ', ')). Close them before overwriting deployed binaries."
 }
@@ -37,12 +37,12 @@ try {
         Write-Host "Building without embedded third-party DLL bundle (pass -BundleDir to embed)."
     }
 
-    $env:LARP_BUILD = "LuciasVI"
+    $env:LUCIAS_BUILD = "LuciasVI"
 
     if (-not $SkipUniversal) {
         Write-Host "=== [1/2] Building Lucias-Universal.exe (x86-64-v3 AVX2) ==="
         $env:RUSTFLAGS = '-C target-cpu=x86-64-v3'
-        cargo build --release -p larp --target-dir target-universal
+        cargo build --release -p lucias --target-dir target-universal
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $uSrc = Join-Path $repoRoot 'target-universal\release\lucias.exe'
         $uDst = Join-Path $OutDir 'Lucias-Universal.exe'
@@ -54,7 +54,7 @@ try {
     if (-not $SkipZen3) {
         Write-Host "=== [2/2] Building Lucias-Zen3.exe (znver3) ==="
         $env:RUSTFLAGS = '-C target-cpu=znver3'
-        cargo build --release -p larp
+        cargo build --release -p lucias
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         $zSrc = Join-Path $repoRoot 'target\release\lucias.exe'
         $zDst = Join-Path $OutDir 'Lucias-Zen3.exe'

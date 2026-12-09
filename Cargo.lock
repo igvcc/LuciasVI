@@ -679,7 +679,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -1574,6 +1574,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b454d911ac55068f53495488d8ccd0646eaa540c033a28ee15b07838afafb01f"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1594,167 +1600,6 @@ dependencies = [
  "html5ever",
  "indexmap",
  "selectors",
-]
-
-[[package]]
-name = "larp"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "clap",
- "flate2",
- "iced-x86",
- "larp-core",
- "larp-game",
- "larp-gpu",
- "larp-hle",
- "larp-loader",
- "larp-menu",
- "larp-pe",
- "larp-shader",
- "larp-tracy",
- "memchr",
- "mimalloc",
- "rfd",
- "serde",
- "serde_json",
- "tao",
- "tar",
- "tracing",
- "walkdir",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "wry",
-]
-
-[[package]]
-name = "larp-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "thiserror 2.0.21",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "larp-formats"
-version = "0.1.0"
-
-[[package]]
-name = "larp-game"
-version = "0.1.0"
-dependencies = [
- "larp-core",
- "larp-formats",
- "larp-loader",
- "memchr",
- "thiserror 2.0.21",
- "tracing",
- "windows-sys 0.61.2",
- "zlib-rs",
-]
-
-[[package]]
-name = "larp-gpu"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "cc",
- "larp-core",
- "larp-formats",
- "larp-menu",
- "larp-pipeline",
- "larp-shader",
- "larp-tracy",
- "tracing",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "zlib-rs",
-]
-
-[[package]]
-name = "larp-hle"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "larp-core",
- "larp-formats",
- "larp-game",
- "larp-gpu",
- "larp-loader",
- "larp-menu",
- "larp-pe",
- "larp-tracy",
- "opus-pure",
- "tracing",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "zlib-rs",
-]
-
-[[package]]
-name = "larp-loader"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "iced-x86",
- "larp-core",
- "larp-pe",
- "larp-tracy",
- "thiserror 2.0.21",
- "tracing",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "larp-menu"
-version = "0.1.0"
-dependencies = [
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "larp-pe"
-version = "0.1.0"
-dependencies = [
- "object",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "larp-pipeline"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blake3",
- "larp-core",
- "larp-tracy",
- "tracing",
-]
-
-[[package]]
-name = "larp-shader"
-version = "0.1.0"
-dependencies = [
- "blake3",
- "larp-tracy",
- "thiserror 2.0.21",
- "windows 0.62.2",
- "windows-sys 0.61.2",
- "zlib-rs",
-]
-
-[[package]]
-name = "larp-tracy"
-version = "0.1.0"
-dependencies = [
- "tracy-client",
- "tracy-client-sys",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1835,6 +1680,169 @@ dependencies = [
  "scoped-tls",
  "tracing",
  "tracing-subscriber",
+]
+
+[[package]]
+name = "lucias"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "clap",
+ "flate2",
+ "iced-x86",
+ "lucias-core",
+ "lucias-game",
+ "lucias-gpu",
+ "lucias-hle",
+ "lucias-loader",
+ "lucias-menu",
+ "lucias-pe",
+ "lucias-shader",
+ "lucias-tracy",
+ "memchr",
+ "mimalloc",
+ "qrcode",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tao",
+ "tar",
+ "tracing",
+ "walkdir",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "wry",
+]
+
+[[package]]
+name = "lucias-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "thiserror 2.0.21",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "lucias-formats"
+version = "0.1.0"
+
+[[package]]
+name = "lucias-game"
+version = "0.1.0"
+dependencies = [
+ "lucias-core",
+ "lucias-formats",
+ "lucias-loader",
+ "memchr",
+ "thiserror 2.0.21",
+ "tracing",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "lucias-gpu"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "cc",
+ "jpeg-encoder",
+ "lucias-core",
+ "lucias-formats",
+ "lucias-menu",
+ "lucias-pipeline",
+ "lucias-shader",
+ "lucias-tracy",
+ "tracing",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "lucias-hle"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "lucias-core",
+ "lucias-formats",
+ "lucias-game",
+ "lucias-gpu",
+ "lucias-loader",
+ "lucias-menu",
+ "lucias-pe",
+ "lucias-tracy",
+ "opus-pure",
+ "tracing",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "lucias-loader"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "iced-x86",
+ "lucias-core",
+ "lucias-pe",
+ "lucias-tracy",
+ "thiserror 2.0.21",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "lucias-menu"
+version = "0.1.0"
+dependencies = [
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "lucias-pe"
+version = "0.1.0"
+dependencies = [
+ "object",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "lucias-pipeline"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "lucias-core",
+ "lucias-tracy",
+ "tracing",
+]
+
+[[package]]
+name = "lucias-shader"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "lucias-tracy",
+ "thiserror 2.0.21",
+ "windows 0.62.2",
+ "windows-sys 0.61.2",
+ "zlib-rs",
+]
+
+[[package]]
+name = "lucias-tracy"
+version = "0.1.0"
+dependencies = [
+ "tracy-client",
+ "tracy-client-sys",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2445,6 +2453,12 @@ checksum = "985e7ec9bb745e6ce6535b544d84d6cd6f7ad8bd711c398938ae983b91a766d9"
 dependencies = [
  "unicode-ident",
 ]
+
+[[package]]
+name = "qrcode"
+version = "0.14.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d68782463e408eb1e668cf6152704bd856c78c5b6417adaee3203d8f4c1fc9ec"
 
 [[package]]
 name = "quick-xml"

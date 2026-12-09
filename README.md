@@ -16,12 +16,12 @@ Double-click the executable to open the GUI launcher — or pass CLI subcommands
   - **Optional Self-Extracting Runtime Bundle**: Local builds can optionally pack `dlss/`, `fsr/`, `streamline/`, `mfg/`, `D3D12/`, and compiled `shader-replace/*.dxil` inside the binary via `LUCIAS_BUNDLE_DIR` (auto-extracted once on first run to `%LOCALAPPDATA%\Lucias\runtime\<hash>\`). Third-party DLLs are never committed to this repository.
 - **Universal Hardware Auto-Detection (NVIDIA, AMD, Intel Arc)**:
   - Native Win32 DXGI probe detects your GPU vendor, exact dedicated VRAM, CPU thread count, and free system RAM.
-  - **1-Click Auto-Optimize**: Automatically selects **DLSS + DLSS FG** on NVIDIA or **FSR 3.1 + FSR FG** on AMD / Intel Arc, plus safe VRAM placement ceilings (`LARP_PLACE_PCT`), mip caps, and `stream_budget` per VRAM tier (`6 GB`, `8 GB`, `12 GB`, `16+ GB`).
+  - **1-Click Auto-Optimize**: Automatically selects **DLSS + DLSS FG** on NVIDIA or **FSR 3.1 + FSR FG** on AMD / Intel Arc, plus safe VRAM placement ceilings (`LUCIAS_PLACE_PCT`), mip caps, and `stream_budget` per VRAM tier (`6 GB`, `8 GB`, `12 GB`, `16+ GB`).
 - **Built-in Performance, Graphics & Stability Optimizations (`v1.2.0`)**:
   - **6× Faster CPU Frame Prep** (`19.9 ms -> 3.2 ms`) — fed-heap upload coalescing (`#936`), early copy-queue submission ahead of texture uploads (`#2253`), `WaitOnAddress` title fence sync (`#4477`), persistent `clzero` region cache for Intel / pre-Zen CPUs (`#4396`), sharded lock-free pipeline pack with LRU eviction, inline 4-byte `TableSlab` bump allocator, batched `SHADER_READ` texture transitions, batched `HostList::keep`, deduplicated `Constants::At` SRVs, cached `rt::heap_structures`, and skipped redundant `State::clear` on recycled lists.
   - **Dedicated Frame Generation Present Queue & Streamline Fixes** — evenly paces generated frames (NGX DLSS-G, FSR 3.1, MVFG, DittoSR) on a dedicated present queue, fixes Streamline FG bumper flicker (`#3838`/`#4420`), prevents chain-link fence/wire breakup (`#4323`), retires evicted FG inputs (`#4409`), and cleanly falls back to FSR FG when NGX refuses (`#4418`).
   - **Graphics Correctness** — exact 32-lane NVIDIA tiled shadows (`#432`), addrlib thick 3D depth-slab mip chain for smooth volumetric clouds (`#3845`), discarded pooled RT clearing (fixes Focus mode color blocks on 8 GB cards, `#4307`), multi-wave `s_barrier` fix, SSR 4×4 fix, and all 87 compiled `.dxil` shader replacements (including water transmission volumetrics).
-  - **Zero-Refusal Streaming & VRAM Safety** — `4000 MB` stream budget on 8 GB GPUs (`0` pager refusals, sharper streamed textures, `-12 s` faster world load), Dynamic DXGI VRAM Pressure Governor (`LARP_DYNAMIC_VRAM`), mip-lock release before upload reads (eliminates ~200 ms present hitches, `#4448`), idle command allocator retirement (`#4460`), and 10 s empty-heap grace period against `DEVICE_REMOVED`.
+  - **Zero-Refusal Streaming & VRAM Safety** — `4000 MB` stream budget on 8 GB GPUs (`0` pager refusals, sharper streamed textures, `-12 s` faster world load), Dynamic DXGI VRAM Pressure Governor (`LUCIAS_DYNAMIC_VRAM`), mip-lock release before upload reads (eliminates ~200 ms present hitches, `#4448`), idle command allocator retirement (`#4460`), and 10 s empty-heap grace period against `DEVICE_REMOVED`.
   - **Fast Streaming, Reliability & 1-Click Save Backup** — 4× faster DirectStorage reads, parallel 1..=4 worker texture detiling, AVX2 BCPack (`1.77×`), RT counters in local VRAM, save retry backoff, 1-click **`💾 Backup`** in the launcher navbar, and native full-resolution **`F12` PNG screenshots**.
   - **In-Game Overlays**: Apple Glass `F9` performance HUD, `F10` live settings menu (with GPU vendor option locking & fixed scroll highlight), `F4` Mod Menu, and `F12` PNG screenshots.
 - **Zero Hardcoded Paths**:
@@ -83,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-release.ps1 -BundleDir "p
 
 ### Running Tests
 ```powershell
-cargo test -p larp
+cargo test -p lucias
 ```
 
 ---
@@ -92,7 +92,7 @@ cargo test -p larp
 
 ```text
 apps/
-  larp/
+  lucias/
     build.rs                     # DXIL shader compiler + optional self-extracting runtime bundler
     src/
       main.rs                    # Unified CLI & GUI entry point (no args -> Launcher, subcommand -> Emulator)
@@ -105,12 +105,12 @@ apps/
         doctor.rs                # Win32 process monitor, 8-point System Doctor, 1-click Repair, telemetry
         assets/                  # Embedded English Netflix/Glass UI (index.html) & artwork
 crates/
-  larp-core/                     # Core config, switches, i18n
-  larp-formats/                  # Texture detiling & AVX2 BCPack decompression
-  larp-gpu/                      # D3D12 translation, RT VRAM, DLSS/FSR/Streamline, pipeline cache
-  larp-hle/                      # Xbox Series HLE runtime, audio, input, settings
-  larp-menu/                     # In-game F4/F9/F10 overlays
-  larp-shader/                   # RDNA2 -> DXIL shader translator
+  lucias-core/                     # Core config, switches, i18n
+  lucias-formats/                  # Texture detiling & AVX2 BCPack decompression
+  lucias-gpu/                      # D3D12 translation, RT VRAM, DLSS/FSR/Streamline, pipeline cache
+  lucias-hle/                      # Xbox Series HLE runtime, audio, input, settings
+  lucias-menu/                     # In-game F4/F9/F10 overlays
+  lucias-shader/                   # RDNA2 -> DXIL shader translator
 shaders/
   replace/                       # Hand-tuned HLSL shader replacements
 scripts/
