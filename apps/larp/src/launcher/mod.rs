@@ -365,6 +365,13 @@ fn handle_ipc(req: IpcRequest, state: &Arc<Mutex<AppState>>) -> StatusPayload {
                     let log = s.paths.logs_dir.join("play.log");
                     if log.is_file() { log } else { s.paths.logs_dir.clone() }
                 }
+                "screenshots" => {
+                    let dir = std::env::var_os("LOCALAPPDATA")
+                        .map(|b| std::path::PathBuf::from(b).join("Lucias").join("screenshots"))
+                        .unwrap_or_else(|| s.paths.root_dir.join("screenshots"));
+                    let _ = std::fs::create_dir_all(&dir);
+                    dir
+                }
                 _ => s.paths.root_dir.clone(),
             };
             let _ = std::process::Command::new("explorer.exe").arg(target).spawn();
