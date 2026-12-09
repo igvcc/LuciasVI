@@ -93,6 +93,8 @@ pub(crate) struct HostHeap {
     /// released the resource may still be read, and a freed host resource
     /// read there is a GPU page fault (the console reads stale memory).
     kept: Vec<Mutex<Option<ID3D12Resource>>>,
+    /// Set if any dynamic slot (`>= dynamic_base`) has ever stored a resource in `kept`.
+    dynamic_kept: std::sync::atomic::AtomicBool,
     /// Where the search for free dynamic slots starts, and which are taken
     /// (by lists not yet reset).
     next: Mutex<(u32, Vec<bool>)>,
@@ -550,6 +552,7 @@ impl HostHeap {
             // `HostHeap::heap_view`; with the loop report its second is
             // the report's, `crate::loopreport`.)
             next: Mutex::new((0, (0..dynamic).map(|at| at < fixed).collect())),
+            dynamic_kept: std::sync::atomic::AtomicBool::new(false),
             free: std::sync::atomic::AtomicU32::new(dynamic.saturating_sub(fixed)),
             too_long: std::sync::atomic::AtomicU32::new(u32::MAX),
             strides_held: if strides.is_some() && crate::perf_flags::opt_view_mirror() {
@@ -572,10 +575,11 @@ impl HostHeap {
         };
         // A slot never written is undefined: shaders reading one (a slot
         // the title wrote in a way we do not know, or a table entry no
-        // used-resource entry names) read a wild address. Every slot starts
-        // null instead.
+        // used-resource entry names) read a wild address. Every title slot
+        // starts null instead (for sampler heaps, leave the linear fallback
+        // slots in `count..size` intact).
         let started = std::time::Instant::now();
-        if let Err(e) = h.fill_null(kind, size) {
+        if let Err(e) = h.fill_null(kind, null_fill_count(sampler, count, size)) {
             tracing::warn!(error = %e, "host descriptor heap: its slots not made null");
         }
         tracing::debug!(ms = started.elapsed().as_millis(), "host descriptor heap: its slots made null");
@@ -633,6 +637,21 @@ impl HostHeap {
     fn null_sampler(&self, index: u32) {
         null_sampler(self.cpu(index));
     }
+}
+
+/// Number of initial slots `fill_null` makes null: a view heap's every slot;
+/// a sampler heap's title slots only, as `count..size` already holds the
+/// linear fallback samplers written when the heap is made.
+#[inline]
+fn null_fill_count(sampler: bool, count: u32, size: u32) -> u32 {
+    if sampler { count } else { size }
+}
+
+/// Staging block size for `fill_null`: at most 64K descriptors, and no more
+/// than the slots filled.
+#[inline]
+fn null_fill_block_size(total: u32) -> u32 {
+    total.min(1 << 16)
 }
 
 /// A plain point sampler at `at`.
@@ -1397,7 +1416,12 @@ impl HostHeap {
         let Some(at) = first.checked_sub(self.dynamic_base) else {
             return;
         };
-        let old = give_back(&self.next, &self.kept, self.dynamic_base, self.dynamic, at, n, |given| {
+        let kept = if self.dynamic_kept.load(std::sync::atomic::Ordering::Acquire) {
+            self.kept.as_slice()
+        } else {
+            &[]
+        };
+        let old = give_back(&self.next, kept, self.dynamic_base, self.dynamic, at, n, |given| {
             self.free.fetch_add(given, std::sync::atomic::Ordering::Relaxed);
             self.too_long.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
         });
@@ -1486,6 +1510,9 @@ impl HostHeap {
         if let Some(resource) = &resource {
             crate::host::shown_after_let_go(resource, index, "kept by the slot");
         }
+        if index >= self.dynamic_base && resource.is_some() {
+            self.dynamic_kept.store(true, std::sync::atomic::Ordering::Release);
+        }
         if let Some(slot) = self.kept.get(index as usize) {
             let old = std::mem::replace(&mut *slot.lock().unwrap_or_else(|e| e.into_inner()), resource);
             // A running submission may still read the old resource through
@@ -1505,6 +1532,9 @@ impl HostHeap {
         use windows::core::Interface;
         #[cfg(feature = "diagnostics")]
         crate::host::shown_after_let_go(resource, index, "kept by the slot");
+        if index >= self.dynamic_base {
+            self.dynamic_kept.store(true, std::sync::atomic::Ordering::Release);
+        }
         if let Some(slot) = self.kept.get(index as usize) {
             let mut kept = slot.lock().unwrap_or_else(|e| e.into_inner());
             if kept.as_ref().is_some_and(|k| k.as_raw() == resource.as_raw()) {
