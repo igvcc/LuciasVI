@@ -412,9 +412,16 @@ struct Order {
     /// What ended, with its stamp (`serial` when it ended), in the order of
     /// the stamps.
     ended: VecDeque<(u64, Ended)>,
+    /// Reused storage for entries made ready by the next retirement.
+    ready: Vec<Ended>,
 }
 
-static ORDER: Mutex<Order> = Mutex::new(Order { serial: 0, live: BTreeSet::new(), ended: VecDeque::new() });
+static ORDER: Mutex<Order> = Mutex::new(Order {
+    serial: 0,
+    live: BTreeSet::new(),
+    ended: VecDeque::new(),
+    ready: Vec::new(),
+});
 
 impl Order {
     /// Stamps and records `ended` under `ORDER`, returning any entries whose
@@ -435,13 +442,23 @@ impl Order {
     /// live list's serial (no list that could have found it is live).
     fn ready(&mut self) -> Vec<Ended> {
         let oldest = self.live.first().copied().unwrap_or(u64::MAX);
-        let mut ready = Vec::new();
+        let mut ready = std::mem::take(&mut self.ready);
+        debug_assert!(ready.is_empty());
         while self.ended.front().is_some_and(|(stamp, _)| *stamp < oldest) {
             if let Some((_, ended)) = self.ended.pop_front() {
                 ready.push(ended);
             }
         }
         ready
+    }
+
+    /// Keeps the capacity of a small retirement batch for the next one.
+    /// The entries must already have been dropped outside ORDER's lock.
+    fn recycle_ready(&mut self, ready: Vec<Ended>) {
+        debug_assert!(ready.is_empty());
+        if ready.capacity() > self.ready.capacity() {
+            self.ready = ready;
+        }
     }
 }
 
@@ -516,11 +533,14 @@ fn retire_all(ended: impl IntoIterator<Item = Ended>) {
 /// Lets go the ended views and sets no live list can find any more: a
 /// burst (a sweep's, #889: 65,537 waited at once) on the releasing thread,
 /// not on the thread that records or submits.
-fn let_go(ready: Vec<Ended>) {
+fn let_go(mut ready: Vec<Ended>) {
     if ready.len() >= REAPED_FROM {
         crate::host::reap_now(0, ready);
     } else {
-        drop(ready);
+        // Drop resources before taking ORDER again: their destructors may
+        // retire other staged objects.
+        ready.clear();
+        ORDER.lock().unwrap_or_else(|e| e.into_inner()).recycle_ready(ready);
     }
 }
 
@@ -2723,7 +2743,7 @@ mod tests {
         assert!(retired.len() >= REAPED_FROM);
 
         // Single batched `Order::retire_batch` produces all 40 in one `ready` Vec >= REAPED_FROM.
-        let mut order = Order { serial: 5, live: BTreeSet::new(), ended: VecDeque::new() };
+        let mut order = Order { serial: 5, live: BTreeSet::new(), ended: VecDeque::new(), ready: Vec::new() };
         // While a live list exists, the batch waits together.
         order.live.insert(5);
         let ready_while_live = order.retire_batch(retired);
@@ -2762,7 +2782,7 @@ mod tests {
         for p in 0..ALLOC_PAGES {
             init_page(&old_table, p);
         }
-        let old_order = Mutex::new(Order { serial: 1, live: BTreeSet::new(), ended: VecDeque::new() });
+        let old_order = Mutex::new(Order { serial: 1, live: BTreeSet::new(), ended: VecDeque::new(), ready: Vec::new() });
         let mut old_samples = Vec::with_capacity(ROUNDS);
         let mut old_allocs = 0usize;
         let mut old_bytes = 0usize;
@@ -2821,7 +2841,7 @@ mod tests {
             init_page(&new_table, p);
         }
         let cursor = AtomicUsize::new(0);
-        let new_order = Mutex::new(Order { serial: 1, live: BTreeSet::new(), ended: VecDeque::new() });
+        let new_order = Mutex::new(Order { serial: 1, live: BTreeSet::new(), ended: VecDeque::new(), ready: Vec::new() });
         let mut new_samples = Vec::with_capacity(ROUNDS);
         let mut new_allocs = 0usize;
         let mut new_bytes = 0usize;
