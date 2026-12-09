@@ -130,7 +130,7 @@ pub fn recommend(hw: &HardwareInfo) -> RecommendedProfile {
             frame_generation: "2x",
             dlss_preset: "E",
             texture_detail: 2,
-            stream_budget: "3600",
+            stream_budget: "4000",
             place_pct: 78,
             kept_mips_mb: 64,
             summary: format!("{} ({} MB) — Series S Smooth 1080p ({} + FG 2x)", hw.gpu_name, hw.vram_mb, upscaler.to_uppercase()),
@@ -189,7 +189,7 @@ mod tests {
         assert_eq!(nv.upscaler, "dlss");
         assert_eq!(nv.frame_generator, "dlss");
         assert_eq!(nv.preset_id, "series-s-smooth");
-        assert_eq!(nv.stream_budget, "3600");
+        assert_eq!(nv.stream_budget, "4000");
         assert_eq!(nv.place_pct, 78);
 
         let amd = recommend(&mock(GpuVendor::Amd, 8192));

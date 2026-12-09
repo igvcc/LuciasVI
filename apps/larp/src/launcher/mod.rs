@@ -132,7 +132,7 @@ impl AppState {
             frame_generator: get_ini_key(&self.paths.settings_ini, "frame_generator", rec.frame_generator),
             dlss_preset: self.cfg.dlss_preset.clone(),
             prompts: self.cfg.prompts.clone(),
-            stream_budget: get_ini_key(&self.paths.options_ini, "stream_budget", "3600"),
+            stream_budget: get_ini_key(&self.paths.options_ini, "stream_budget", "4000"),
             vram_guard: self.cfg.vram_guard,
             trainer: self.cfg.trainer,
             skip_intro: self.cfg.skip_intro,

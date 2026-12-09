@@ -184,7 +184,7 @@ fn spawn_self_emulator(
     let _ = std::fs::create_dir_all(&paths.logs_dir);
 
     let frame_rate = get_ini_key(&paths.options_ini, "frame_rate", "60");
-    let stream_budget = get_ini_key(&paths.options_ini, "stream_budget", "3600");
+    let stream_budget = get_ini_key(&paths.options_ini, "stream_budget", "4000");
     let preload_threads = (hw.cpu_threads / 2).clamp(2, 12);
 
     let mut cmd = Command::new(&paths.exe_path);

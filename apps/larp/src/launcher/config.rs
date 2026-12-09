@@ -250,7 +250,7 @@ pub fn apply_preset(paths: &WorkspacePaths, cfg: &mut LauncherConfig, hw: &Hardw
             set_ini_key(&paths.settings_ini, "pom_quality", "medium");
             set_ini_key(&paths.settings_ini, "tree_quality", "low");
             set_ini_key(&paths.settings_ini, "timecycle_quality", "low");
-            set_ini_key(&paths.options_ini, "stream_budget", "3600");
+            set_ini_key(&paths.options_ini, "stream_budget", "4000");
         }
         "series-x-balanced" => {
             cfg.console = "series-x".to_owned();

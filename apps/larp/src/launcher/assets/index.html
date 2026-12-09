@@ -298,7 +298,7 @@
       <div class="preset-row">
         <div class="preset" onclick="send({cmd:'apply_preset', preset:'series-s-smooth'})">
           <div class="preset-top"><span class="preset-name">Series S Smooth</span><span class="preset-badge">8 GB BEST</span></div>
-          <div class="preset-desc">1080p Balanced, FG 2x/3x, TD2, 3600 MB stream budget + Dynamic VRAM Governor. Smooth ~75-86 FPS with DLSS FG 3x.</div>
+          <div class="preset-desc">1080p Balanced, FG 2x/3x, TD2, 4000 MB stream budget (0 pager refusals) + Dynamic VRAM Governor. Smooth ~80-95 FPS with DLSS FG 3x.</div>
         </div>
         <div class="preset" onclick="send({cmd:'apply_preset', preset:'series-x-balanced'})">
           <div class="preset-top"><span class="preset-name">Series X Balanced</span><span class="preset-badge">HIGH 1080P</span></div>
@@ -447,7 +447,7 @@ window.__onLauncherState = function(st) {
     renderSeg('Render Scale', 'upscaler_mode', s.upscaler_mode, [['native','Native'], ['quality','Quality'], ['balanced','Balanced'], ['performance','Perf']]),
     renderSeg('DLSS Preset', 'dlss_preset', s.dlss_preset, [['E','E (Fast)'], ['M','M (Transf.)']]),
     renderSeg('Controller Prompts', 'prompts', s.prompts, [['playstation','PlayStation'], ['xbox','Xbox'], ['keys','Keyboard'], ['auto','Auto']]),
-    renderSeg('Stream Budget (MB)', 'stream_budget', s.stream_budget, [['2800','2800'], ['3600','3600'], ['default','Default']]),
+    renderSeg('Stream Budget (MB)', 'stream_budget', s.stream_budget, [['2800','2800'], ['3600','3600'], ['4000','4000'], ['default','Default']]),
     renderSeg('VRAM Guard', 'vram_guard', s.vram_guard ? '1' : '0', [['1','On'], ['0','Off']]),
     renderSeg('F4 Mod Menu', 'trainer', s.trainer ? '1' : '0', [['1','On'], ['0','Off']]),
     renderSeg('Skip Intro Video', 'skip_intro', s.skip_intro ? '1' : '0', [['1','On'], ['0','Off']]),
