@@ -173,7 +173,7 @@ fn look() -> (Option<Figures>, u64) {
     }
     let asked = ASKED.load(Relaxed);
     l.figures = host.video_memory().map(|[system, used, ..]| Figures {
-        budget: if asked == 0 { system } else { system.min(asked) },
+        budget: effective_budget(system, asked),
         system,
         used,
     });
@@ -205,6 +205,20 @@ fn look() -> (Option<Figures>, u64) {
         );
     }
     (figures, heaps)
+}
+
+/// The effective local-memory budget for a one-time policy decision. Unlike
+/// [`figures`], this does not take the frame look lock or reset
+/// `PLACED_SINCE`, so asking for a residency default cannot disturb the
+/// per-frame placement accounting. The launch's `--card-budget` cap applies.
+pub(crate) fn residency_budget() -> Option<u64> {
+    let host = crate::host::host_if_initialized()?;
+    let [system, ..] = host.video_memory()?;
+    Some(effective_budget(system, ASKED.load(Relaxed)))
+}
+
+fn effective_budget(system: u64, asked: u64) -> u64 {
+    if asked == 0 { system } else { system.min(asked) }
 }
 
 /// The card's memory as the layer goes by it this frame; `None`: the
@@ -462,6 +476,12 @@ pub(crate) fn may_place(bytes: u64) -> bool {
         PLACED_SINCE.fetch_add(bytes, Relaxed);
     }
     may
+}
+
+/// Read-only headroom check against the 80% card budget without mutating `PLACED_SINCE`.
+pub(crate) fn has_card_headroom(bytes: u64) -> bool {
+    let Some(f) = figures() else { return true };
+    f.used + PLACED_SINCE.load(Relaxed) + bytes <= f.budget / 10 * 8
 }
 
 /// Whether the host copies of the title's alias pool share memory as the
